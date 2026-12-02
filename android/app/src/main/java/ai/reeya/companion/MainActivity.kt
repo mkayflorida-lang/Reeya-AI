@@ -16,12 +16,16 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.UUID
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("reeya_local", MODE_PRIVATE) }
     private val model by lazy { File(File(filesDir, "models"), "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm") }
     private val modelUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
+    private val serverBaseUrl = "https://reeya-ai.onrender.com"
+    private val deviceId by lazy { prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() } }
     private var engine: Engine? = null
     private var conversation: Conversation? = null
     private lateinit var pageHost: FrameLayout
@@ -214,17 +218,74 @@ class MainActivity : Activity() {
         body.addView(local)
         body.addView(section("MULTI-DEVICE WORKSPACE"))
         val coming = card()
-        coming.addView(label("Connect another device", 15f, white, true))
-        coming.addView(label("Phone, tablet, computer, TV or TV box. Secure pairing and live task sharing are the next connection features; no device is shown as connected until it really pairs.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
-        coming.addView(actionButton("Device connection details") {
-            AlertDialog.Builder(this).setTitle("Device Hub")
-                .setMessage("The current build reports this phone only. Multi-device pairing, remote controls and distributed workloads are not active yet.")
-                .setPositiveButton("Got it", null).show()
-        })
+        coming.addView(label("Reeya online coordination", 15f, white, true))
+        coming.addView(label("Server: " + serverBaseUrl + "\nRegister this phone and check the live device pool. Local AI chat remains on this phone.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
+        coming.addView(actionButton("Connect this device to Reeya server") { connectToReeyaServer() })
+        coming.addView(actionButton("Refresh connected devices") { refreshReeyaPool() })
         body.addView(coming)
         return wrap(body)
     }
 
+    private fun connectToReeyaServer() {
+        Toast.makeText(this, "Connecting to Reeya server…", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            try {
+                val health = serverRequest("GET", "/health")
+                val payload = JSONObject()
+                    .put("device_id", deviceId)
+                    .put("name", android.os.Build.MODEL.ifBlank { "Android device" })
+                    .put("device_type", "android")
+                    .put("capabilities", org.json.JSONArray(listOf("local-ai", "chat", "workspace")))
+                    .put("display_mode", "workspace")
+                    .put("cpu_cores", Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+                    .put("max_concurrent_tasks", 1)
+                    .put("allow_heavy_tasks", false)
+                serverRequest("POST", "/workspace/register", payload)
+                val pool = serverRequest("GET", "/workspace/pool")
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya connected")
+                    .setMessage("Server is healthy. Devices online: " + pool.optInt("online_devices", 0) + ". This phone is registered.")
+                    .setPositiveButton("OK", null).show() }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Connection failed")
+                    .setMessage(e.message ?: "Could not reach Reeya server. Try again shortly.")
+                    .setPositiveButton("OK", null).show() }
+            }
+        }
+    }
+
+    private fun refreshReeyaPool() {
+        worker.execute {
+            try {
+                val pool = serverRequest("GET", "/workspace/pool")
+                val devices = pool.optJSONArray("devices") ?: org.json.JSONArray()
+                val lines = (0 until devices.length()).map { i ->
+                    val d = devices.getJSONObject(i)
+                    d.optString("name", "Device") + " — " + if (d.optBoolean("online")) "online" else "offline"
+                }
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya device network")
+                    .setMessage(if (lines.isEmpty()) "No devices registered yet." else lines.joinToString("\n"))
+                    .setPositiveButton("OK", null).show() }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "Server unavailable: " + e.message, Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun serverRequest(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val connection = (URL(serverBaseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method; connectTimeout = 15000; readTimeout = 20000
+            setRequestProperty("Accept", "application/json")
+            if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
+        }
+        try {
+            if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP " + code + ": " + response)
+            return if (response.isBlank()) JSONObject() else JSONObject(response)
+        } finally { connection.disconnect() }
+    }
     private fun projectsPage(): View {
         val body = pageScroll()
         body.addView(hero("YOUR WORK, IN ONE PLACE", "Create spaces for research, plans and conversations. Project names are saved locally on this phone."))
