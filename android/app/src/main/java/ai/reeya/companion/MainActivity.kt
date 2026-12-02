@@ -497,7 +497,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(239, 225, 255))
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            shadowLayer(dp(8).toFloat(), Color.rgb(154, 105, 255), 0f, 0f)
+            setShadowLayer(dp(8).toFloat(), Color.rgb(154, 105, 255), 0f, 0f)
         }
         frame.addView(letter, FrameLayout.LayoutParams(-1, -1))
         val star = View(this).apply {
