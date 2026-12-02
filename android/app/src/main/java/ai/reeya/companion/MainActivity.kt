@@ -155,6 +155,7 @@ class MainActivity : Activity() {
         return JSONObject().apply {
             put("cpu_cores", Runtime.getRuntime().availableProcessors())
             put("memory_gb", (memory.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0) * 10).toInt() / 10.0)
+            put("available_memory_gb", (memory.availMem.toDouble() / (1024.0 * 1024.0 * 1024.0) * 10).toInt() / 10.0)
             if (level in 0..100) put("battery_percent", level)
             put("charging", charging)
             put("max_concurrent_tasks", 1)
