@@ -61,3 +61,7 @@ Requirements and limits:
 - Realtime room and shared-window cache are in memory and reset when the backend restarts. This initial relay is not production-secured; use only on a trusted private network until authenticated pairing and WSS deployment are configured.
 - Existing planner distributes reasoning tasks across connected devices; it does not yet create autonomous browser agents or bypass OS permissions.
 - Avatar remains a 2.5D SVG/CSS character. True 3D model and facial rig remain a separate renderer/asset task.
+
+
+### Avatar rendering status
+The companion avatar has additional perspective, depth layering, animated orientation and state-reactive presentation. This is a CSS/SVG pseudo-3D holographic treatment, not a full 3D skinned character model. A true 3D face/body with lip-sync and expressive rigging requires a dedicated model asset and renderer.
