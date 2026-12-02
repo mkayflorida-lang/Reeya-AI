@@ -29,3 +29,5 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;bac
 
 /* Deeper holographic pseudo-3D avatar treatment */
 .reeya-stage{perspective:900px}.reeya-avatar{transform-style:preserve-3d;transform:rotateY(-9deg) rotateX(3deg);transition:filter .3s,transform .4s;animation:avatarFloat 4s ease-in-out infinite,avatarTurn 9s ease-in-out infinite}.reeya-avatar path{filter:drop-shadow(0 2px 3px #9c79ff55)}.reeya-avatar .halo{transform-origin:100px 108px;stroke-width:2}.reeya-avatar.listening{transform:rotateY(8deg) scale(1.05)}.reeya-avatar.speaking{transform:rotateY(-6deg) scale(1.07)}@keyframes avatarTurn{0%,100%{rotate:0deg}50%{rotate:1deg}}
+
+.device-metrics{font-size:11px;color:#d2c5f3!important}.heavy-opt{display:flex!important;grid-template-columns:18px 1fr!important;align-items:center;gap:8px!important;line-height:1.4}.heavy-opt input{width:16px!important;min-height:16px!important;accent-color:#9b70ff}.pool-summary{border:1px solid #55417a;border-radius:11px;padding:10px;background:#1b1530;color:#cfc1ed;font-size:11px;line-height:1.5}
