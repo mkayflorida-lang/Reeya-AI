@@ -3,7 +3,7 @@
 const root=document.createElement('div');root.innerHTML=`
 <button class="companion-launch" id="reeyaOpen" aria-label="Open Reeya companion">✧ Talk to Reeya</button>
 <section class="companion-panel" id="reeyaPanel" hidden aria-label="Reeya companion">
-<header class="companion-head"><div><strong>REEYA</strong><small>Your AI companion · always on your side</small></div><button class="companion-close" id="reeyaClose" aria-label="Close">×</button></header>
+<header class="companion-head"><div><strong>REEYA</strong><small>Your AI companion · voice, presence and personality</small></div><button class="companion-close" id="reeyaClose" aria-label="Close">×</button></header>
 <div class="reeya-stage"><svg id="reeyaAvatar" class="reeya-avatar" viewBox="0 0 200 220" role="img" aria-label="Animated holographic Reeya avatar">
 <defs><linearGradient id="avG" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4d7ff"/><stop offset=".48" stop-color="#a987ff"/><stop offset="1" stop-color="#55d9ff"/></linearGradient><radialGradient id="avF"><stop stop-color="#cbb6ff" stop-opacity=".4"/><stop offset="1" stop-color="#7c4bcb" stop-opacity="0"/></radialGradient></defs>
 <circle cx="100" cy="108" r="82" fill="url(#avF)"/><g class="halo" fill="none" stroke="url(#avG)" stroke-width="1.5"><ellipse cx="100" cy="108" rx="78" ry="28"/><ellipse cx="100" cy="108" rx="78" ry="28" transform="rotate(62 100 108)" opacity=".65"/><path d="M23 108h154M100 30v156" opacity=".25"/></g>
