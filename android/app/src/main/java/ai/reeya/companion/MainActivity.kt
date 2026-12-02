@@ -16,6 +16,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.graphics.Color
 import android.widget.Button
@@ -28,6 +30,8 @@ class MainActivity : Activity() {
     private val fileRequest = 201
     private val photoRequest = 202
     private lateinit var apiInput: EditText
+    private val telemetryHandler = Handler(Looper.getMainLooper())
+    private val telemetryLoop = object : Runnable { override fun run() { reportResources(); telemetryHandler.postDelayed(this, 10000) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -325,5 +329,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::status.isInitialized) refreshStatus()
+        telemetryHandler.removeCallbacks(telemetryLoop)
+        telemetryHandler.post(telemetryLoop)
+    }
+
+    override fun onPause() {
+        telemetryHandler.removeCallbacks(telemetryLoop)
+        super.onPause()
     }
 }
