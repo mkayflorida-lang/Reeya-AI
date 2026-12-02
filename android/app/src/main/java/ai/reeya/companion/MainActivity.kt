@@ -51,7 +51,18 @@ class MainActivity : Activity() {
         action(root, "Choose a file or document") { chooseFile() }
         action(root, "Choose photos or videos") { choosePhotos() }
         action(root, "Open an installed app") { showLaunchableApps() }
-        action(root, "Open Android settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        action(root, "Open Android settings") { openSettings(Settings.ACTION_SETTINGS) }
+
+        section(root, "DEVICE SETTINGS")
+        action(root, "Wi-Fi settings") { openSettings(Settings.ACTION_WIFI_SETTINGS) }
+        action(root, "Bluetooth settings") { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
+        action(root, "Display settings") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) }
+        action(root, "Sound settings") { openSettings(Settings.ACTION_SOUND_SETTINGS) }
+        action(root, "Location settings") { openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) }
+        action(root, "Battery settings") { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }
+        action(root, "Accessibility settings") { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+        action(root, "Security settings") { openSettings(Settings.ACTION_SECURITY_SETTINGS) }
+        action(root, "Power off / restart options") { showPowerOptions() }
 
         section(root, "PERMISSIONS")
         action(root, "Allow camera") { requestPermissions(arrayOf(Manifest.permission.CAMERA), 101) }
@@ -78,6 +89,22 @@ class MainActivity : Activity() {
         })
         setContentView(root)
         refreshStatus()
+    }
+
+    private fun openSettings(action: String) {
+        try {
+            startActivity(Intent(action))
+        } catch (_: Exception) {
+            Toast.makeText(this, "This settings page is not available on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showPowerOptions() {
+        AlertDialog.Builder(this)
+            .setTitle("Phone power controls")
+            .setMessage("Android does not let ordinary apps switch the phone fully off or power it back on. To turn off or restart, use your phone's physical power button or manufacturer-provided power menu. To turn it on again, press the physical power button. Reeya cannot bypass this system restriction.")
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun section(root: LinearLayout, label: String) {
