@@ -21,8 +21,8 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="Reeya AI"
         android:allowBackup="false"
-        android:usesCleartextTraffic="true"
-        android:supportsRtl="true">
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="true">\n        <uses-native-library android:name="libvndksupport.so" android:required="false"/>\n        <uses-native-library android:name="libOpenCL.so" android:required="false"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
