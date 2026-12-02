@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         sendButton.isEnabled=false
         worker.execute {
             try {
-                val answer=c.sendMessage(prompt).text
+                val answer=c.sendMessage(prompt).toString()
                 runOnUiThread { chat.append("\n\nReeya: $answer"); sendButton.isEnabled=true }
             } catch(e:Exception) { runOnUiThread { chat.append("\n\nLocal AI error: ${e.message}"); sendButton.isEnabled=true } }
         }
