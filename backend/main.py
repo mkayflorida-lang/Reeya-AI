@@ -16,6 +16,8 @@ from memory import router as memory_router
 app.include_router(memory_router)
 from realtime import router as realtime_router
 app.include_router(realtime_router)
+from cloud import router as cloud_router
+app.include_router(cloud_router)
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv('CORS_ORIGINS', '*').split(','), allow_credentials=False, allow_methods=['GET','POST','DELETE'], allow_headers=['*'])
 
 class Message(BaseModel):
