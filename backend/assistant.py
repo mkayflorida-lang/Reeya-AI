@@ -90,7 +90,9 @@ async def plan_project(body: PlanRequest):
     for item in proposed[:body.max_tasks]:
         if not isinstance(item, dict) or not item.get("title") or not item.get("instruction"):
             continue
-        eligible_devices = [d for d in online if eligible(d, "medium", [])]\n        if not eligible_devices:\n            break\n        device_id = choose_device(eligible_devices)["device_id"]
+        eligible_devices = [d for d in online if eligible(d, "medium", [])]
+        if not eligible_devices:
+            break\n        device_id = choose_device(eligible_devices)["device_id"]
         task_id = secrets.token_urlsafe(12)
         task = {
             "task_id": task_id,
