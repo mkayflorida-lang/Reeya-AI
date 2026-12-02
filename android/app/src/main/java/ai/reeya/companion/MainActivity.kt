@@ -1,11 +1,14 @@
 package ai.reeya.companion
 
 import android.app.Activity
-import android.app.ActivityManager
-import android.content.Context
+import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.StatFs
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import com.google.ai.edge.litertlm.*
@@ -16,185 +19,522 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("reeya_local", MODE_PRIVATE) }
     private val model by lazy { File(File(filesDir, "models"), "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm") }
     private val modelUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
     private var engine: Engine? = null
     private var conversation: Conversation? = null
-    private lateinit var status: TextView
-    private lateinit var chat: TextView
-    private lateinit var input: EditText
-    private lateinit var loadButton: Button
-    private lateinit var sendButton: Button
+    private lateinit var pageHost: FrameLayout
+    private lateinit var pageTitle: TextView
+    private lateinit var navButtons: List<TextView>
+    private var currentPage = "Chat"
+    private var modelStatusView: TextView? = null
+    private var modelButton: Button? = null
+    private var chatView: TextView? = null
+    private var messageInput: EditText? = null
+    private var sendButton: Button? = null
+
+    private val bg = Color.rgb(8, 9, 18)
+    private val panel = Color.rgb(20, 22, 38)
+    private val purple = Color.rgb(145, 104, 255)
+    private val muted = Color.rgb(164, 166, 190)
+    private val white = Color.WHITE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(8, 9, 18)
-        window.navigationBarColor = Color.rgb(8, 9, 18)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
 
         val root = LinearLayout(this).apply {
-            orientation = 1
-            setPadding(20, 24, 20, 18)
-            setBackgroundColor(Color.rgb(8, 9, 18))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            setBackgroundColor(bg)
         }
-        val header = LinearLayout(this).apply { orientation = 0; gravity = android.view.Gravity.CENTER_VERTICAL }
-        val logo = TextView(this).apply {
-            text = "R"; textSize = 23f; gravity = android.view.Gravity.CENTER
-            setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD)
-            setBackgroundColor(Color.rgb(112, 82, 210))
+        root.addView(buildHeader())
+        pageTitle = label("AI Chat", 21f, white, true).apply {
+            setPadding(0, dp(18), 0, dp(12))
         }
-        header.addView(logo, LinearLayout.LayoutParams(50, 50))
-        val brand = LinearLayout(this).apply { orientation = 1; setPadding(13, 0, 0, 0) }
-        brand.addView(TextView(this).apply { text = "REEYA"; textSize = 21f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
-        brand.addView(TextView(this).apply { text = "PERSONAL AI COMPANION"; textSize = 9f; setTextColor(Color.rgb(165, 157, 194)) })
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(TextView(this).apply {
-            text = "● PRIVATE"; textSize = 10f; setTextColor(Color.rgb(143, 230, 185))
-            setPadding(11, 8, 11, 8); setBackgroundColor(Color.rgb(24, 52, 43))
-        })
-        root.addView(header)
-
-        val page = ScrollView(this)
-        val content = LinearLayout(this).apply { orientation = 1; setPadding(0, 25, 0, 12) }
-        content.addView(TextView(this).apply {
-            text = "Your space. Your intelligence."
-            textSize = 25f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        content.addView(TextView(this).apply {
-            text = "A private assistant that runs on your device."
-            textSize = 13f; setTextColor(Color.rgb(166, 168, 190)); setPadding(0, 7, 0, 19)
-        })
-        val welcome = LinearLayout(this).apply {
-            orientation = 1; setPadding(18, 19, 18, 19)
-            setBackgroundColor(Color.rgb(35, 29, 64))
-        }
-        welcome.addView(TextView(this).apply {
-            text = "✦  HELLO, I'M REEYA"; textSize = 17f; setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        welcome.addView(TextView(this).apply {
-            text = "Ask questions, explore ideas and plan your next move. Your conversations stay on this phone."
-            textSize = 13f; setTextColor(Color.rgb(218, 212, 240)); setPadding(0, 11, 0, 0)
-        })
-        content.addView(welcome)
-        content.addView(TextView(this).apply {
-            text = "LOCAL AI ENGINE"; textSize = 10f; setTextColor(Color.rgb(174, 154, 230))
-            setPadding(0, 23, 0, 9)
-        })
-        val modelCard = LinearLayout(this).apply {
-            orientation = 1; setPadding(15, 15, 15, 15)
-            setBackgroundColor(Color.rgb(20, 22, 38))
-        }
-        modelCard.addView(TextView(this).apply {
-            text = "Qwen 3 · 0.6B"; textSize = 16f; setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        status = TextView(this).apply {
-            setTextColor(Color.rgb(169, 171, 193)); textSize = 12f; setPadding(0, 10, 0, 12)
-        }
-        modelCard.addView(status)
-        loadButton = Button(this).apply {
-            isAllCaps = false
-            text = if (model.exists()) "Load local AI" else "Download model · ~330 MB"
-            setOnClickListener { if (model.exists()) loadModel() else downloadModel() }
-        }
-        modelCard.addView(loadButton)
-        content.addView(modelCard)
-        content.addView(TextView(this).apply {
-            text = "CONVERSATION"; textSize = 10f; setTextColor(Color.rgb(174, 154, 230))
-            setPadding(0, 23, 0, 9)
-        })
-        chat = TextView(this).apply {
-            text = "REEYA\nHi! I'm here. Download and load my local model once, then we can chat offline."
-            textSize = 14f; setTextColor(Color.WHITE); setPadding(15, 15, 15, 15)
-            setBackgroundColor(Color.rgb(20, 22, 38))
-        }
-        content.addView(chat, LinearLayout.LayoutParams(-1, 280))
-        content.addView(TextView(this).apply {
-            text = "DEVICE-LOCAL INFERENCE  ·  NO CLOUD CHAT API"
-            textSize = 9f; setTextColor(Color.rgb(125, 128, 151)); setPadding(2, 13, 2, 8)
-        })
-        page.addView(content)
-        root.addView(page, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        input = EditText(this).apply {
-            hint = "Message Reeya…"; textSize = 14f; setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY); minLines = 1; maxLines = 4; setPadding(13, 10, 13, 10)
-        }
-        root.addView(input)
-        sendButton = Button(this).apply {
-            text = "Send"; isAllCaps = false; isEnabled = false
-            setOnClickListener { sendMessage() }
-        }
-        root.addView(sendButton)
+        root.addView(pageTitle)
+        pageHost = FrameLayout(this)
+        root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(buildNavigation())
         setContentView(root)
-        status.text = modelStatus()
-        if (model.exists()) loadButton.text = "Load local AI"
+        showPage("Chat")
     }
 
-    private fun modelStatus(): String = if(model.exists() && model.length()>200_000_000L)
+    private fun buildHeader(): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val mark = TextView(this).apply {
+            text = "R"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            background = rounded(Color.rgb(35, 22, 69), 18, purple, 1)
+        }
+        row.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        brand.addView(label("REEYA AI", 17f, white, true))
+        brand.addView(label("YOUR PERSONAL AI COMPANION", 9f, muted, false))
+        row.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val privacy = TextView(this).apply {
+            text = "●  ON-DEVICE"
+            textSize = 9f
+            setTextColor(Color.rgb(135, 225, 177))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = rounded(Color.rgb(19, 48, 39), 20)
+        }
+        row.addView(privacy)
+        return row
+    }
+
+    private fun buildNavigation(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(17, 18, 32), 22)
+            setPadding(dp(4), dp(7), dp(4), dp(7))
+        }
+        val names = listOf("Chat", "Devices", "Projects", "Memory", "Settings")
+        navButtons = names.map { name ->
+            TextView(this).apply {
+                text = navLabel(name)
+                gravity = Gravity.CENTER
+                textSize = 9f
+                setPadding(dp(2), dp(9), dp(2), dp(9))
+                setOnClickListener { showPage(name) }
+                bar.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+        }
+        return bar
+    }
+
+    private fun navLabel(name: String) = when (name) {
+        "Chat" -> "◉\nChat"
+        "Devices" -> "▦\nDevices"
+        "Projects" -> "▣\nProjects"
+        "Memory" -> "◇\nMemory"
+        else -> "⚙\nSettings"
+    }
+
+    private fun showPage(name: String) {
+        currentPage = name
+        pageTitle.text = when(name) {
+            "Chat" -> "AI Chat"
+            "Devices" -> "Device Hub"
+            "Projects" -> "Your Projects"
+            "Memory" -> "Reeya Memory"
+            else -> "Settings"
+        }
+        navButtons.forEachIndexed { i, button ->
+            val selected = listOf("Chat", "Devices", "Projects", "Memory", "Settings")[i] == name
+            button.setTextColor(if(selected) Color.rgb(207, 185, 255) else muted)
+            button.background = if(selected) rounded(Color.rgb(43, 31, 76), 15) else null
+        }
+        modelStatusView = null
+        modelButton = null
+        chatView = null
+        messageInput = null
+        sendButton = null
+        pageHost.removeAllViews()
+        val page = when(name) {
+            "Chat" -> chatPage()
+            "Devices" -> devicesPage()
+            "Projects" -> projectsPage()
+            "Memory" -> memoryPage()
+            else -> settingsPage()
+        }
+        pageHost.addView(page, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun chatPage(): View {
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(12)) }
+        val welcome = card()
+        welcome.addView(label("✦  HELLO, I'M REEYA", 16f, white, true))
+        welcome.addView(label("Ask me anything, think through ideas or work on something together. Your AI model runs on this phone.", 13f, muted, false).apply { setPadding(0, dp(9), 0, 0) })
+        body.addView(welcome)
+        body.addView(section("YOUR LOCAL AI"))
+        val modelCard = card()
+        modelCard.addView(label("Qwen 3 · 0.6B", 16f, white, true))
+        modelStatusView = label(modelStatus(), 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(10)) }
+        modelCard.addView(modelStatusView)
+        modelButton = actionButton(if(model.exists()) "Load local AI" else "Download model · ~330 MB") {
+            if(model.exists()) loadModel() else downloadModel()
+        }
+        modelCard.addView(modelButton)
+        body.addView(modelCard)
+        body.addView(section("CONVERSATION"))
+        chatView = TextView(this).apply {
+            text = "REEYA\nHi! I'm here. Download and load my local model once, then we can chat offline."
+            textSize = 13f
+            setTextColor(white)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = rounded(panel, 17)
+        }
+        body.addView(chatView)
+        body.addView(label("DEVICE-LOCAL INFERENCE  ·  NO CLOUD CHAT API", 9f, muted, false).apply { setPadding(dp(2), dp(12), 0, dp(8)) })
+        scroll.addView(body)
+        outer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        messageInput = EditText(this).apply {
+            hint = "Message Reeya…"
+            textSize = 13f
+            setTextColor(white)
+            setHintTextColor(Color.GRAY)
+            maxLines = 3
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = rounded(panel, 16)
+        }
+        composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
+        sendButton = Button(this).apply {
+            text = "Send"
+            isAllCaps = false
+            isEnabled = conversation != null
+            setOnClickListener { sendMessage() }
+        }
+        composer.addView(sendButton)
+        outer.addView(composer)
+        return outer
+    }
+
+    private fun devicesPage(): View {
+        val body = pageScroll()
+        body.addView(hero("ONE CONNECTED DEVICE", "This phone is Reeya's primary device. Other devices can join your workspace when pairing is implemented."))
+        body.addView(section("THIS DEVICE"))
+        val local = card()
+        local.addView(label("●  This Android phone", 16f, white, true))
+        local.addView(label("Primary device · Reeya app", 12f, muted, false).apply { setPadding(0, dp(6), 0, dp(12)) })
+        val runtime = Runtime.getRuntime()
+        val used = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+        val max = runtime.maxMemory() / (1024 * 1024)
+        local.addView(metricLine("App memory in use", "$used MB"))
+        local.addView(metricLine("App memory limit", "$max MB"))
+        local.addView(metricLine("AI model", if(model.exists()) "Downloaded" else "Not installed"))
+        body.addView(local)
+        body.addView(section("MULTI-DEVICE WORKSPACE"))
+        val coming = card()
+        coming.addView(label("Connect another device", 15f, white, true))
+        coming.addView(label("Phone, tablet, computer, TV or TV box. Secure pairing and live task sharing are the next connection features; no device is shown as connected until it really pairs.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
+        coming.addView(actionButton("Device connection details") {
+            AlertDialog.Builder(this).setTitle("Device Hub")
+                .setMessage("The current build reports this phone only. Multi-device pairing, remote controls and distributed workloads are not active yet.")
+                .setPositiveButton("Got it", null).show()
+        })
+        body.addView(coming)
+        return wrap(body)
+    }
+
+    private fun projectsPage(): View {
+        val body = pageScroll()
+        body.addView(hero("YOUR WORK, IN ONE PLACE", "Create spaces for research, plans and conversations. Project names are saved locally on this phone."))
+        body.addView(actionButton("+  New project") { createProject() })
+        body.addView(section("SAVED PROJECTS"))
+        val container = card()
+        val projects = prefs.getStringSet("projects", emptySet())?.toList()?.sorted().orEmpty()
+        if(projects.isEmpty()) {
+            container.addView(label("No projects yet", 15f, white, true))
+            container.addView(label("Create your first project to give your work a home.", 12f, muted, false).apply { setPadding(0, dp(6), 0, 0) })
+        } else projects.forEach { project ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+            val text = label("▣   $project", 14f, white, true)
+            row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+            val remove = TextView(this).apply {
+                text = "Remove"
+                textSize = 11f
+                setTextColor(Color.rgb(210, 145, 165))
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener { deleteProject(project) }
+            }
+            row.addView(remove)
+            container.addView(row)
+            container.addView(divider())
+        }
+        body.addView(container)
+        return wrap(body)
+    }
+
+    private fun memoryPage(): View {
+        val body = pageScroll()
+        body.addView(hero("YOUR MEMORY, YOUR CONTROL", "Save useful notes for Reeya. These entries stay in this app's private storage on this phone."))
+        body.addView(section("ADD A MEMORY"))
+        val editor = EditText(this).apply {
+            hint = "Something Reeya should remember…"
+            textSize = 13f
+            setTextColor(white)
+            setHintTextColor(Color.GRAY)
+            minLines = 2
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(panel, 15)
+        }
+        body.addView(editor)
+        body.addView(actionButton("Save memory on this device") {
+            val value = editor.text.toString().trim()
+            if(value.isNotEmpty()) {
+                val items = prefs.getStringSet("memories", emptySet())?.toMutableSet() ?: mutableSetOf()
+                items.add(value)
+                prefs.edit().putStringSet("memories", items).apply()
+                showPage("Memory")
+            }
+        })
+        body.addView(section("SAVED MEMORIES"))
+        val saved = card()
+        val memories = prefs.getStringSet("memories", emptySet())?.toList().orEmpty()
+        if(memories.isEmpty()) saved.addView(label("Nothing saved yet. Add a note above when you want Reeya to keep it.", 12f, muted, false))
+        memories.forEach { memory ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+            row.addView(label(memory, 13f, white, false))
+            row.addView(TextView(this).apply {
+                text = "Delete"
+                textSize = 11f
+                setTextColor(Color.rgb(220, 142, 165))
+                setPadding(0, dp(8), 0, 0)
+                setOnClickListener {
+                    val updated = prefs.getStringSet("memories", emptySet())?.toMutableSet() ?: mutableSetOf()
+                    updated.remove(memory)
+                    prefs.edit().putStringSet("memories", updated).apply()
+                    showPage("Memory")
+                }
+            })
+            saved.addView(row)
+            saved.addView(divider())
+        }
+        body.addView(saved)
+        return wrap(body)
+    }
+
+    private fun settingsPage(): View {
+        val body = pageScroll()
+        body.addView(hero("MAKE REEYA YOURS", "Manage privacy, local AI and the app experience."))
+        body.addView(section("AI & PRIVACY"))
+        val ai = card()
+        ai.addView(settingRow("Local AI model", if(model.exists()) "Downloaded on this phone" else "Not downloaded"))
+        ai.addView(divider())
+        ai.addView(settingRow("Cloud chat", "Off · conversations use the local model"))
+        ai.addView(divider())
+        ai.addView(settingRow("Memory storage", "Private app storage on this device"))
+        body.addView(ai)
+        body.addView(section("APP"))
+        val app = card()
+        app.addView(settingRow("App version", "0.3.0"))
+        app.addView(divider())
+        app.addView(settingRow("Appearance", "Dark · Electric violet"))
+        app.addView(divider())
+        app.addView(settingRow("Permissions", "Requested only when a feature needs them"))
+        body.addView(app)
+        body.addView(section("ABOUT REEYA"))
+        val about = card()
+        about.addView(label("Reeya AI is designed to keep local AI processing on your device. Device pairing, voice controls and advanced integrations will be added as real permission-based features—not simulated switches.", 12f, muted, false))
+        return wrap(body.apply { addView(about) })
+    }
+
+    private fun createProject() {
+        val field = EditText(this).apply { hint = "Project name"; setTextColor(white); setHintTextColor(Color.GRAY) }
+        AlertDialog.Builder(this).setTitle("New project").setView(field)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val name = field.text.toString().trim()
+                if(name.isNotEmpty()) {
+                    val items = prefs.getStringSet("projects", emptySet())?.toMutableSet() ?: mutableSetOf()
+                    items.add(name)
+                    prefs.edit().putStringSet("projects", items).apply()
+                    showPage("Projects")
+                }
+            }.show()
+    }
+
+    private fun deleteProject(name: String) {
+        val items = prefs.getStringSet("projects", emptySet())?.toMutableSet() ?: mutableSetOf()
+        items.remove(name)
+        prefs.edit().putStringSet("projects", items).apply()
+        showPage("Projects")
+    }
+
+    private fun pageScroll(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, 0, 0, dp(14))
+    }
+
+    private fun wrap(body: View): View = ScrollView(this).apply { addView(body) }
+
+    private fun hero(title: String, description: String): View = card().apply {
+        addView(label(title, 15f, white, true))
+        addView(label(description, 12f, muted, false).apply { setPadding(0, dp(8), 0, 0) })
+    }
+
+    private fun section(text: String): View = label(text, 10f, Color.rgb(177, 151, 244), true).apply {
+        setPadding(dp(2), dp(18), 0, dp(8))
+    }
+
+    private fun metricLine(name: String, value: String): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
+        row.addView(label(name, 12f, muted, false), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(label(value, 12f, white, true))
+        return row
+    }
+
+    private fun settingRow(title: String, value: String): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(9), 0, dp(9))
+        addView(label(title, 14f, white, true))
+        addView(label(value, 11f, muted, false).apply { setPadding(0, dp(4), 0, 0) })
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(15), dp(15), dp(15), dp(15))
+        background = rounded(panel, 18)
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        if(bold) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    private fun actionButton(text: String, action: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        setOnClickListener { action() }
+    }
+
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(Color.rgb(43, 44, 62))
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+    }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null, strokeWidth: Int = 1): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if(stroke != null) setStroke(dp(strokeWidth), stroke)
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun modelStatus(): String = if(model.exists() && model.length() > 200_000_000L)
         "Model stored locally (${model.length()/1_000_000} MB). Tap Load to start."
     else "No model installed. Download once over Wi-Fi; chat inference stays on this phone."
 
+    private fun updateModelStatus(message: String) {
+        runOnUiThread { modelStatusView?.text = message }
+    }
+
     private fun downloadModel() {
-        if(StatFs(filesDir.absolutePath).availableBytes < 800_000_000L) { status.text="Free at least 800 MB of storage first."; return }
-        loadButton.isEnabled=false
-        status.text="Downloading model… Keep Reeya open."
+        if(StatFs(filesDir.absolutePath).availableBytes < 800_000_000L) {
+            updateModelStatus("Free at least 800 MB of storage first.")
+            return
+        }
+        runOnUiThread { modelButton?.isEnabled = false; updateModelStatus("Downloading model… Keep Reeya open.") }
         worker.execute {
-            val temp=File(model.parentFile!!, model.name+".part")
+            val temp = File(model.parentFile!!, model.name + ".part")
             try {
                 temp.parentFile?.mkdirs()
-                val c=(URL(modelUrl).openConnection() as HttpURLConnection).apply { connectTimeout=20000; readTimeout=60000; instanceFollowRedirects=true; setRequestProperty("User-Agent","ReeyaAI") }
+                val c = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20000; readTimeout = 60000; instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "ReeyaAI")
+                }
                 c.connect()
                 if(c.responseCode !in 200..299) error("Download HTTP ${c.responseCode}")
-                val total=c.contentLengthLong
+                val total = c.contentLengthLong
                 c.inputStream.use { src -> temp.outputStream().use { dst ->
-                    val b=ByteArray(1024*1024); var n:Long=0
-                    while(true) { val count=src.read(b); if(count<0) break; dst.write(b,0,count); n+=count
-                        if(total>0 && n%(8L*1024*1024)<b.size) { val pct=(n*100/total).toInt(); runOnUiThread { status.text="Downloading local model… $pct%" } }
+                    val buffer = ByteArray(1024 * 1024)
+                    var countTotal = 0L
+                    while(true) {
+                        val count = src.read(buffer)
+                        if(count < 0) break
+                        dst.write(buffer, 0, count)
+                        countTotal += count
+                        if(total > 0 && countTotal % (8L * 1024 * 1024) < buffer.size) {
+                            val percent = (countTotal * 100 / total).toInt()
+                            updateModelStatus("Downloading local model… $percent%")
+                        }
                     }
                 } }
                 c.disconnect()
-                if(temp.length()<200_000_000L) error("Incomplete model download")
+                if(temp.length() < 200_000_000L) error("Incomplete model download")
                 if(model.exists()) model.delete()
                 if(!temp.renameTo(model)) error("Could not save model file")
-                runOnUiThread { status.text="Model saved on this phone. Load it to begin."; loadButton.text="Load local AI model"; loadButton.isEnabled=true }
-            } catch(e:Exception) { temp.delete(); runOnUiThread { status.text="Download failed: ${e.message}"; loadButton.isEnabled=true } }
+                runOnUiThread {
+                    modelStatusView?.text = "Model saved on this phone. Load it to begin."
+                    modelButton?.text = "Load local AI model"
+                    modelButton?.isEnabled = true
+                }
+            } catch(e: Exception) {
+                temp.delete()
+                runOnUiThread {
+                    modelStatusView?.text = "Download failed: ${e.message}"
+                    modelButton?.isEnabled = true
+                }
+            }
         }
     }
 
     private fun loadModel() {
-        loadButton.isEnabled=false; sendButton.isEnabled=false
-        status.text="Loading model into phone memory…"
+        runOnUiThread {
+            modelButton?.isEnabled = false
+            sendButton?.isEnabled = false
+            updateModelStatus("Loading model into phone memory…")
+        }
         worker.execute {
             try {
-                val e=Engine(EngineConfig(modelPath=model.absolutePath, backend=Backend.CPU(), cacheDir=cacheDir.absolutePath))
+                val e = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(), cacheDir = cacheDir.absolutePath))
                 e.initialize()
-                val c=e.createConversation(ConversationConfig(systemInstruction=Contents.of("You are Reeya, a warm, intelligent, supportive personal AI assistant. Be honest, helpful and practical. You run locally on the user's device.")))
-                engine=e; conversation=c
-                runOnUiThread { status.text="Reeya is ready — running locally on this phone. Chat works offline."; loadButton.text="AI model loaded"; loadButton.isEnabled=true; sendButton.isEnabled=true }
-            } catch(e:Exception) {
-                runOnUiThread { status.text="Could not load model: ${e.message}. The device may not have enough free RAM or compatible hardware."; loadButton.isEnabled=true }
+                val c = e.createConversation(ConversationConfig(systemInstruction = Contents.of(
+                    "You are Reeya, a warm, intelligent, supportive personal AI assistant. Be honest, helpful and practical. You run locally on the user's device."
+                )))
+                engine = e
+                conversation = c
+                runOnUiThread {
+                    modelStatusView?.text = "Reeya is ready — running locally on this phone. Chat works offline."
+                    modelButton?.text = "AI model loaded"
+                    modelButton?.isEnabled = true
+                    sendButton?.isEnabled = true
+                }
+            } catch(e: Exception) {
+                runOnUiThread {
+                    modelStatusView?.text = "Could not load model: ${e.message}. The device may not have enough free RAM or compatible hardware."
+                    modelButton?.isEnabled = true
+                }
             }
         }
     }
 
     private fun sendMessage() {
-        val prompt=input.text.toString().trim()
-        val c=conversation
+        val prompt = messageInput?.text?.toString()?.trim().orEmpty()
+        val activeConversation = conversation
         if(prompt.isEmpty()) return
-        if(c==null) { status.text="Download and load the local model first."; return }
-        input.setText(""); chat.append("\n\nYou: $prompt\n\nReeya is thinking…")
-        sendButton.isEnabled=false
+        if(activeConversation == null) {
+            modelStatusView?.text = "Download and load the local model first."
+            return
+        }
+        messageInput?.setText("")
+        chatView?.append("\n\nYou: $prompt\n\nReeya is thinking…")
+        sendButton?.isEnabled = false
         worker.execute {
             try {
-                val answer=c.sendMessage(prompt).toString()
-                runOnUiThread { chat.append("\n\nReeya: $answer"); sendButton.isEnabled=true }
-            } catch(e:Exception) { runOnUiThread { chat.append("\n\nLocal AI error: ${e.message}"); sendButton.isEnabled=true } }
+                val answer = activeConversation.sendMessage(prompt).toString()
+                runOnUiThread {
+                    chatView?.append("\n\nReeya: $answer")
+                    sendButton?.isEnabled = true
+                }
+            } catch(e: Exception) {
+                runOnUiThread {
+                    chatView?.append("\n\nLocal AI error: ${e.message}")
+                    sendButton?.isEnabled = true
+                }
+            }
         }
     }
 
     override fun onDestroy() {
-        worker.execute { try { conversation?.close() } catch(_:Exception){}; try { engine?.close() } catch(_:Exception){} }
+        worker.execute {
+            try { conversation?.close() } catch(_: Exception) {}
+            try { engine?.close() } catch(_: Exception) {}
+        }
         worker.shutdown()
         super.onDestroy()
     }
