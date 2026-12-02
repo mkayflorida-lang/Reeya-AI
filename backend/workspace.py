@@ -26,6 +26,7 @@ class DeviceRegistration(BaseModel):
     display_mode:str=Field(default="workspace",pattern="^(workspace|independent|display)$")
     cpu_cores:int|None=Field(default=None,ge=1,le=512)
     memory_gb:float|None=Field(default=None,ge=0.25,le=2048)
+    available_memory_gb:float|None=Field(default=None,ge=0,le=2048)
     battery_percent:int|None=Field(default=None,ge=0,le=100)
     charging:bool|None=None
     max_concurrent_tasks:int=Field(default=1,ge=1,le=32)
@@ -61,7 +62,7 @@ def eligible(device,workload,required):
     if not set(required).issubset(set(device.get("capabilities",[]))): return False
     if workload=="heavy":
         if not device.get("allow_heavy_tasks"): return False
-        if (device.get("memory_gb") or 0)<8 or (device.get("cpu_cores") or 0)<6: return False
+        if (device.get("memory_gb") or 0)<8 or (device.get("available_memory_gb") or 0)<2 or (device.get("cpu_cores") or 0)<6: return False
         if device.get("battery_percent") is not None and device["battery_percent"]<40 and not device.get("charging"): return False
         if device.get("thermal_state") in ("serious","critical"): return False
     if workload=="medium" and device.get("battery_percent") is not None and device["battery_percent"]<15 and not device.get("charging"): return False
@@ -113,7 +114,7 @@ async def pool(authorization:str|None=Header(default=None)):
     authorize(authorization); now=time.time(); devices=[]
     for d in DEVICES.values():
         online=now-d["last_seen"]<25
-        devices.append({"device_id":d["device_id"],"name":d["name"],"online":online,"cpu_cores":d.get("cpu_cores"),"memory_gb":d.get("memory_gb"),"battery_percent":d.get("battery_percent"),"charging":d.get("charging"),"thermal_state":d.get("thermal_state","unknown"),"active_tasks":active_count(d["device_id"]),"max_concurrent_tasks":d.get("max_concurrent_tasks",1),"allow_heavy_tasks":d.get("allow_heavy_tasks",False)})
+        devices.append({"device_id":d["device_id"],"name":d["name"],"online":online,"cpu_cores":d.get("cpu_cores"),"memory_gb":d.get("memory_gb"),"available_memory_gb":d.get("available_memory_gb"),"battery_percent":d.get("battery_percent"),"charging":d.get("charging"),"thermal_state":d.get("thermal_state","unknown"),"active_tasks":active_count(d["device_id"]),"max_concurrent_tasks":d.get("max_concurrent_tasks",1),"allow_heavy_tasks":d.get("allow_heavy_tasks",False)})
     online=[d for d in devices if d["online"]]
     return {"devices":devices,"online_devices":len(online),"active_tasks":sum(d["active_tasks"] for d in online),"available_slots":sum(max(0,d["max_concurrent_tasks"]-d["active_tasks"]) for d in online),"pool_mode":"distributed task execution","note":"Physical memory and CPU are not merged; independent jobs are scheduled to participating devices."}
 
