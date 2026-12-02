@@ -3,6 +3,14 @@ package ai.reeya.companion
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.ActivityManager
+import android.content.Context
+import android.os.BatteryManager
+import android.widget.EditText
+import android.widget.ScrollView
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -19,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private val fileRequest = 201
     private val photoRequest = 202
+    private lateinit var apiInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,8 +96,124 @@ class MainActivity : Activity() {
             setTextColor(Color.LTGRAY)
             setPadding(0, 16, 0, 8)
         })
-        setContentView(root)
+        section(root, "DISTRIBUTED DEVICE NETWORK")
+        root.addView(TextView(this).apply {
+            text = "Connect this phone, tablet, TV or TV box to your Reeya network. Each device joins separately and can contribute its own available processing capacity."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 4, 0, 10)
+        })
+        apiInput = EditText(this).apply {
+            hint = "Reeya server URL, e.g. http://192.168.1.10:8000"
+            setSingleLine(true)
+            setText(getSharedPreferences("reeya", MODE_PRIVATE).getString("api", ""))
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(14, 10, 14, 10)
+            setBackgroundColor(Color.rgb(27, 25, 42))
+        }
+        root.addView(apiInput)
+        action(root, "Connect this device to Reeya") { registerDevice() }
+        action(root, "Refresh device resource report") { reportResources() }
+        setContentView(ScrollView(this).apply { addView(root) })
         refreshStatus()
+    }
+
+
+    private fun deviceType(): String {
+        return when {
+            packageManager.hasSystemFeature("android.software.leanback") -> if (packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) "android-tv-box" else "android-tv"
+            resources.configuration.smallestScreenWidthDp >= 600 -> "android-tablet"
+            else -> "android-phone"
+        }
+    }
+    private fun deviceId(): String {
+        val prefs = getSharedPreferences("reeya", MODE_PRIVATE)
+        val existing = prefs.getString("device_id", null)
+        if (existing != null) return existing
+        val id = "android-" + java.util.UUID.randomUUID().toString()
+        prefs.edit().putString("device_id", id).apply()
+        return id
+    }
+    private fun resourceReport(): JSONObject {
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        val battery = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val power = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val charging = power?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) in listOf(android.os.BatteryManager.BATTERY_STATUS_CHARGING, android.os.BatteryManager.BATTERY_STATUS_FULL)
+        val thermal = if (Build.VERSION.SDK_INT >= 29) {
+            when ((getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus) {
+                0 -> "nominal"; 1 -> "fair"; 2 -> "serious"; 3, 4, 5, 6 -> "critical"; else -> "unknown"
+            }
+        } else "unknown"
+        return JSONObject().apply {
+            put("cpu_cores", Runtime.getRuntime().availableProcessors())
+            put("memory_gb", (memory.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0) * 10).toInt() / 10.0)
+            if (level in 0..100) put("battery_percent", level)
+            put("charging", charging)
+            put("max_concurrent_tasks", 1)
+            put("allow_heavy_tasks", false)
+            put("thermal_state", thermal)
+        }
+    }
+    private fun registerDevice() {
+        val base = apiInput.text.toString().trim().trimEnd('/')
+        if (base.isBlank()) {
+            Toast.makeText(this, "Enter the Reeya server URL first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        getSharedPreferences("reeya", MODE_PRIVATE).edit().putString("api", base).apply()
+        val id = deviceId()
+        val report = resourceReport()
+        val body = JSONObject().apply {
+            put("device_id", id)
+            put("name", Build.MANUFACTURER + " " + Build.MODEL)
+            put("device_type", deviceType())
+            put("capabilities", org.json.JSONArray(listOf("android-native-worker", "resource-telemetry", "workspace-display")))
+            put("display_mode", "workspace")
+            put("cpu_cores", report.getInt("cpu_cores"))
+            put("memory_gb", report.getDouble("memory_gb"))
+            if (report.has("battery_percent")) put("battery_percent", report.getInt("battery_percent"))
+            put("charging", report.getBoolean("charging"))
+            put("max_concurrent_tasks", 1)
+            put("allow_heavy_tasks", false)
+            put("thermal_state", report.getString("thermal_state"))
+        }
+        Thread {
+            try {
+                val connection = (URL(base + "/workspace/register").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 8000; readTimeout = 8000
+                    doOutput = true; setRequestProperty("Content-Type", "application/json")
+                }
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                connection.disconnect()
+                val message = if (code in 200..299) "This " + deviceType() + " is connected to your Reeya device network." else "Reeya server returned HTTP " + code + ". Check the server URL."
+                runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); status.text = message }
+                if (code in 200..299) reportResources()
+            } catch (error: Exception) {
+                runOnUiThread { Toast.makeText(this, "Could not connect: " + error.message, Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+    private fun reportResources() {
+        val base = getSharedPreferences("reeya", MODE_PRIVATE).getString("api", "") ?: ""
+        if (base.isBlank()) return
+        Thread {
+            try {
+                val id = java.net.URLEncoder.encode(deviceId(), "UTF-8")
+                val connection = (URL(base.trimEnd('/') + "/workspace/telemetry/" + id).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 8000; readTimeout = 8000
+                    doOutput = true; setRequestProperty("Content-Type", "application/json")
+                }
+                connection.outputStream.use { it.write(resourceReport().toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                connection.disconnect()
+                runOnUiThread { if (code in 200..299) Toast.makeText(this, "Device resources reported to Reeya.", Toast.LENGTH_SHORT).show() }
+            } catch (_: Exception) { }
+        }.start()
     }
 
     private fun openSettings(action: String) {
