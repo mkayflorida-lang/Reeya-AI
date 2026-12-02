@@ -6,7 +6,7 @@ import secrets
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from workspace import DEVICES, TASKS, QUEUES
+from workspace import DEVICES, TASKS, QUEUES, eligible, choose_device
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
@@ -59,7 +59,7 @@ async def diagnostics():
 
 @router.post("/plan")
 async def plan_project(body: PlanRequest):
-    online = [d for d in DEVICES.values() if time.time() - d["last_seen"] < 25]
+    online = [d for d in DEVICES.values() if time.time() - d["last_seen"] < 25 and eligible(d, "medium", [])]
     if not online:
         raise HTTPException(status_code=409, detail="Connect at least one Reeya screen before distributing a project.")
     system = (
@@ -90,7 +90,7 @@ async def plan_project(body: PlanRequest):
     for item in proposed[:body.max_tasks]:
         if not isinstance(item, dict) or not item.get("title") or not item.get("instruction"):
             continue
-        device_id = min(loads, key=loads.get)
+        eligible_devices = [d for d in online if eligible(d, "medium", [])]\n        if not eligible_devices:\n            break\n        device_id = choose_device(eligible_devices)["device_id"]
         task_id = secrets.token_urlsafe(12)
         task = {
             "task_id": task_id,
