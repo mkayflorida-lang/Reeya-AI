@@ -139,7 +139,8 @@ async def next_tasks(device_id:str,authorization:str|None=Header(default=None)):
     authorize(authorization)
     if device_id not in DEVICES: raise HTTPException(status_code=404,detail="Unknown device.")
     ids=QUEUES.setdefault(device_id,[])
-    available=max(0,DEVICES[device_id].get("max_concurrent_tasks",1)-active_count(device_id))
+    busy=sum(1 for t in TASKS.values() if t["device_id"]==device_id and t["status"] in ("accepted","running"))
+    available=max(0,DEVICES[device_id].get("max_concurrent_tasks",1)-busy)
     pending=[TASKS[i] for i in ids if i in TASKS and TASKS[i]["status"]=="queued"][:available]
     for task in pending: task["status"]="accepted"; task["updated_at"]=time.time()
     return {"tasks":pending}
