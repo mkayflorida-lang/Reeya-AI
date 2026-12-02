@@ -83,3 +83,5 @@ The Android app is configured as one universal APK for compatible Android phones
 Native Android registration reports logical CPU core count, total device memory, battery/charging and thermal state where supported. New native registrations default to one concurrent task and heavy-work opt-in OFF. This is deliberately conservative: the current Android app reports resources and joins the device registry, but it does not yet execute distributed local model inference or automatically borrow GPU compute. TV/TV-box support depends on vendor Android version, hardware and available system services.
 
 Install the latest successful APK from the Android Actions workflow artifact named `Reeya-AI-android-debug-apk`: https://github.com/mkayflorida-lang/Reeya-AI/actions/workflows/android.yml . Download the artifact ZIP, extract the APK, and install it on each device. Debug builds may require enabling installation from the chosen file manager/browser. A signed release build is needed for public distribution.
+
+Android CI installs the current Android SDK platform tools explicitly; the deprecated `tools` SDK package is intentionally excluded from the build setup.
