@@ -49,3 +49,15 @@ Wake listening is off by default and requires microphone permission. Browser/And
 Say or type "Remember that ..." to save a fact, and "What do you remember about me?" to review saved items. Memories are stored in SQLite on the Reeya backend, not only in browser storage. Users can inspect and individually remove memories, or clear the profile. Reeya includes approved saved items in companion chat context.
 
 Each browser creates a high-entropy profile key. To sync memories across devices, choose "Pair another device": leave the field blank on the source device to reveal its key, then paste that key on the other device. The same key addresses the same private memory profile. The server stores only a SHA-256 digest of the key. Protect it like a password. Use HTTPS on networks you do not fully trust, keep the SQLite file private, and back it up securely. The key is stored in browser localStorage. Do not save passwords, payment details, or other secrets as companion memories.
+
+
+## Live multi-screen collaboration and screen sharing
+The workspace includes a WebSocket room for shared notes/windows and WebRTC signaling. The "Share this screen" button uses the browser's native screen-capture picker; the user explicitly chooses what to share. Screen video is sent peer-to-peer using WebRTC and is not recorded or stored by the Reeya server.
+
+Requirements and limits:
+- Open the workspace on both devices and connect them to the same Reeya backend. WebSocket connectivity is required.
+- Screen capture requires a supported browser, a secure context (HTTPS or localhost), and explicit user action/selection. Android browser support varies; protected content may not be capturable.
+- WebRTC uses a public STUN service. Some mobile/carrier networks require a TURN relay, which is not bundled; cross-network connectivity is not guaranteed.
+- Realtime room and shared-window cache are in memory and reset when the backend restarts. This initial relay is not production-secured; use only on a trusted private network until authenticated pairing and WSS deployment are configured.
+- Existing planner distributes reasoning tasks across connected devices; it does not yet create autonomous browser agents or bypass OS permissions.
+- Avatar remains a 2.5D SVG/CSS character. True 3D model and facial rig remain a separate renderer/asset task.
