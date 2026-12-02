@@ -34,9 +34,11 @@ class MainActivity : Activity() {
     private var messageInput: EditText? = null
     private var sendButton: Button? = null
 
-    private val bg = Color.rgb(8, 9, 18)
-    private val panel = Color.rgb(20, 22, 38)
-    private val purple = Color.rgb(145, 104, 255)
+    private val bg = Color.rgb(5, 6, 15)
+    // Translucent surfaces create the glass effect without making text unreadable.
+    private val panel = Color.argb(148, 31, 28, 55)
+    private val purple = Color.rgb(164, 116, 255)
+    private val cyan = Color.rgb(65, 218, 245)
     private val muted = Color.rgb(164, 166, 190)
     private val white = Color.WHITE
 
@@ -49,7 +51,10 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
-            setBackgroundColor(bg)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(8, 7, 22), Color.rgb(13, 10, 30), Color.rgb(4, 10, 22))
+            )
         }
         root.addView(buildHeader())
         pageTitle = label("AI Chat", 21f, white, true).apply {
@@ -65,15 +70,8 @@ class MainActivity : Activity() {
 
     private fun buildHeader(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val mark = TextView(this).apply {
-            text = "R"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setTextColor(white)
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            background = rounded(Color.rgb(35, 22, 69), 18, purple, 1)
-        }
-        row.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val mark = logoMark()
+        row.addView(mark, LinearLayout.LayoutParams(dp(54), dp(54)))
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         brand.addView(label("REEYA AI", 17f, white, true))
         brand.addView(label("YOUR PERSONAL AI COMPANION", 9f, muted, false))
@@ -83,7 +81,7 @@ class MainActivity : Activity() {
             textSize = 9f
             setTextColor(Color.rgb(135, 225, 177))
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(Color.rgb(19, 48, 39), 20)
+            background = rounded(Color.argb(105, 35, 115, 93), 20, Color.argb(110, 105, 240, 190), 1)
         }
         row.addView(privacy)
         return row
@@ -93,7 +91,7 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = rounded(Color.rgb(17, 18, 32), 22)
+            background = rounded(Color.argb(150, 35, 32, 57), 24, Color.argb(105, 168, 137, 255), 1)
             setPadding(dp(4), dp(7), dp(4), dp(7))
         }
         val names = listOf("Chat", "Devices", "Projects", "Memory", "Settings")
@@ -130,7 +128,7 @@ class MainActivity : Activity() {
         navButtons.forEachIndexed { i, button ->
             val selected = listOf("Chat", "Devices", "Projects", "Memory", "Settings")[i] == name
             button.setTextColor(if(selected) Color.rgb(207, 185, 255) else muted)
-            button.background = if(selected) rounded(Color.rgb(43, 31, 76), 15) else null
+            button.background = if(selected) rounded(Color.argb(190, 90, 57, 145), 15, Color.argb(145, 194, 162, 255), 1) else null
         }
         modelStatusView = null
         modelButton = null
@@ -172,7 +170,7 @@ class MainActivity : Activity() {
             textSize = 13f
             setTextColor(white)
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = rounded(panel, 17)
+            background = rounded(panel, 17, Color.argb(105, 174, 143, 255), 1)
         }
         body.addView(chatView)
         body.addView(label("DEVICE-LOCAL INFERENCE  ·  NO CLOUD CHAT API", 9f, muted, false).apply { setPadding(dp(2), dp(12), 0, dp(8)) })
@@ -186,7 +184,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             maxLines = 3
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = rounded(panel, 16)
+            background = rounded(panel, 16, Color.argb(105, 111, 201, 239), 1)
         }
         composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
         sendButton = Button(this).apply {
@@ -267,7 +265,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             minLines = 2
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(panel, 15)
+            background = rounded(panel, 15, Color.argb(100, 165, 132, 255), 1)
         }
         body.addView(editor)
         body.addView(actionButton("Save memory on this device") {
@@ -385,7 +383,7 @@ class MainActivity : Activity() {
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(15), dp(15), dp(15), dp(15))
-        background = rounded(panel, 18)
+        background = rounded(panel, 18, Color.argb(125, 166, 135, 255), 1)
     }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
@@ -398,6 +396,8 @@ class MainActivity : Activity() {
     private fun actionButton(text: String, action: () -> Unit): Button = Button(this).apply {
         this.text = text
         isAllCaps = false
+        setTextColor(Color.WHITE)
+        backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(91, 61, 153))
         setOnClickListener { action() }
     }
 
@@ -412,6 +412,45 @@ class MainActivity : Activity() {
             cornerRadius = dp(radius).toFloat()
             if(stroke != null) setStroke(dp(strokeWidth), stroke)
         }
+
+    // Custom orbital monogram: layered rings, a luminous R and a cyan orbit point.
+    private fun logoMark(): View {
+        val frame = FrameLayout(this)
+        val outer = View(this).apply {
+            background = rounded(Color.argb(105, 72, 42, 130), 20, Color.argb(220, 164, 116, 255), 1)
+        }
+        frame.addView(outer, FrameLayout.LayoutParams(-1, -1))
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), Color.argb(210, 74, 210, 244))
+            }
+            rotation = -28f
+        }
+        val ringParams = FrameLayout.LayoutParams(dp(39), dp(24), Gravity.CENTER)
+        frame.addView(ring, ringParams)
+        val letter = TextView(this).apply {
+            text = "R"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(239, 225, 255))
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            shadowLayer(dp(8).toFloat(), Color.rgb(154, 105, 255), 0f, 0f)
+        }
+        frame.addView(letter, FrameLayout.LayoutParams(-1, -1))
+        val star = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(cyan)
+            }
+            elevation = dp(5).toFloat()
+        }
+        val starParams = FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP or Gravity.END)
+        starParams.setMargins(0, dp(7), dp(7), 0)
+        frame.addView(star, starParams)
+        return frame
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
