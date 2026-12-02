@@ -6,28 +6,32 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.StatFs
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
-import com.google.ai.edge.litertlm.*
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.UUID
+import android.speech.SpeechRecognizer
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import android.content.Intent
+import java.util.Locale
 import org.json.JSONObject
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("reeya_local", MODE_PRIVATE) }
-    private val model by lazy { File(File(filesDir, "models"), "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm") }
-    private val modelUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
     private val serverBaseUrl = "https://reeya-ai.onrender.com"
     private val deviceId by lazy { prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() } }
-    private var engine: Engine? = null
-    private var conversation: Conversation? = null
+    private val profileKey by lazy { prefs.getString("cloud_profile_key", null) ?: (UUID.randomUUID().toString() + UUID.randomUUID().toString()).also { prefs.edit().putString("cloud_profile_key", it).apply() } }
+    private val chatHistory = mutableListOf<JSONObject>()
+    private var tts: TextToSpeech? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var voiceReady = false
     private lateinit var pageHost: FrameLayout
     private lateinit var pageTitle: TextView
     private lateinit var navButtons: List<TextView>
@@ -51,6 +55,7 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
+        tts = TextToSpeech(this) { status -> if(status == TextToSpeech.SUCCESS) configureFemaleVoice() }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -82,7 +87,7 @@ class MainActivity : Activity() {
         brand.addView(label("YOUR PERSONAL AI COMPANION", 9f, muted, false))
         row.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val privacy = TextView(this).apply {
-            text = "●  ON-DEVICE"
+            text = "●  CLOUD AI"
             textSize = 9f
             setTextColor(Color.rgb(135, 225, 177))
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -136,8 +141,6 @@ class MainActivity : Activity() {
             button.setTextColor(if(selected) Color.rgb(207, 185, 255) else muted)
             button.background = if(selected) rounded(Color.argb(190, 90, 57, 145), 15, Color.argb(145, 194, 162, 255), 1) else null
         }
-        modelStatusView = null
-        modelButton = null
         chatView = null
         messageInput = null
         sendButton = null
@@ -289,52 +292,26 @@ class MainActivity : Activity() {
     private fun chatPage(): View {
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this)
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(12)) }
-        val welcome = card()
-        welcome.addView(label("✦  HELLO, I'M REEYA", 16f, white, true))
-        welcome.addView(label("Ask me anything, think through ideas or work on something together. Your AI model runs on this phone.", 13f, muted, false).apply { setPadding(0, dp(9), 0, 0) })
-        body.addView(welcome)
-        body.addView(section("YOUR LOCAL AI"))
-        val modelCard = card()
-        modelCard.addView(label("Qwen 3 · 0.6B", 16f, white, true))
-        modelStatusView = label(modelStatus(), 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(10)) }
-        modelCard.addView(modelStatusView)
-        modelButton = actionButton(if(model.exists()) "Load local AI" else "Download model · ~330 MB") {
-            if(model.exists()) loadModel() else downloadModel()
-        }
-        modelCard.addView(modelButton)
-        body.addView(modelCard)
-        body.addView(section("CONVERSATION"))
         chatView = TextView(this).apply {
-            text = "REEYA\nHi! I'm here. Download and load my local model once, then we can chat offline."
-            textSize = 13f
-            setTextColor(white)
+            text = "REEYA\\nHello. I'm Reeya. Connect to my cloud brain and let's get started."
+            textSize = 14f; setTextColor(white)
             setPadding(dp(14), dp(14), dp(14), dp(14))
             background = rounded(panel, 17, Color.argb(105, 174, 143, 255), 1)
         }
-        body.addView(chatView)
-        body.addView(label("DEVICE-LOCAL INFERENCE  ·  NO CLOUD CHAT API", 9f, muted, false).apply { setPadding(dp(2), dp(12), 0, dp(8)) })
-        scroll.addView(body)
+        scroll.addView(chatView)
         outer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         messageInput = EditText(this).apply {
-            hint = "Message Reeya…"
-            textSize = 13f
-            setTextColor(white)
-            setHintTextColor(Color.GRAY)
-            maxLines = 3
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            hint = "Talk to Reeya…"; textSize = 13f; setTextColor(white); setHintTextColor(Color.GRAY)
+            maxLines = 3; setPadding(dp(12), dp(9), dp(12), dp(9))
             background = rounded(panel, 16, Color.argb(105, 111, 201, 239), 1)
         }
         composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
-        sendButton = Button(this).apply {
-            text = "Send"
-            isAllCaps = false
-            isEnabled = conversation != null
-            setOnClickListener { sendMessage() }
-        }
+        composer.addView(Button(this).apply { text = "🎙"; isAllCaps = false; setOnClickListener { startVoiceInput() } })
+        sendButton = Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } }
         composer.addView(sendButton)
         outer.addView(composer)
+        outer.addView(label("SERVER-POWERED AI  ·  VOICE ENABLED", 9f, cyan, true))
         return outer
     }
 
@@ -350,7 +327,6 @@ class MainActivity : Activity() {
         val max = runtime.maxMemory() / (1024 * 1024)
         local.addView(metricLine("App memory in use", "$used MB"))
         local.addView(metricLine("App memory limit", "$max MB"))
-        local.addView(metricLine("AI model", if(model.exists()) "Downloaded" else "Not installed"))
         body.addView(local)
         body.addView(section("MULTI-DEVICE WORKSPACE"))
         val coming = card()
@@ -411,6 +387,7 @@ class MainActivity : Activity() {
         val connection = (URL(serverBaseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method; connectTimeout = 15000; readTimeout = 20000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Reeya-Profile", profileKey)
             if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
         }
         try {
@@ -651,126 +628,81 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun modelStatus(): String = if(model.exists() && model.length() > 200_000_000L)
-        "Model stored locally (${model.length()/1_000_000} MB). Tap Load to start."
-    else "No model installed. Download once over Wi-Fi; chat inference stays on this phone."
-
-    private fun updateModelStatus(message: String) {
-        runOnUiThread { modelStatusView?.text = message }
-    }
-
-    private fun downloadModel() {
-        if(StatFs(filesDir.absolutePath).availableBytes < 800_000_000L) {
-            updateModelStatus("Free at least 800 MB of storage first.")
-            return
-        }
-        runOnUiThread { modelButton?.isEnabled = false; updateModelStatus("Downloading model… Keep Reeya open.") }
-        worker.execute {
-            val temp = File(model.parentFile!!, model.name + ".part")
-            try {
-                temp.parentFile?.mkdirs()
-                val c = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000; readTimeout = 60000; instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "ReeyaAI")
-                }
-                c.connect()
-                if(c.responseCode !in 200..299) error("Download HTTP ${c.responseCode}")
-                val total = c.contentLengthLong
-                c.inputStream.use { src -> temp.outputStream().use { dst ->
-                    val buffer = ByteArray(1024 * 1024)
-                    var countTotal = 0L
-                    while(true) {
-                        val count = src.read(buffer)
-                        if(count < 0) break
-                        dst.write(buffer, 0, count)
-                        countTotal += count
-                        if(total > 0 && countTotal % (8L * 1024 * 1024) < buffer.size) {
-                            val percent = (countTotal * 100 / total).toInt()
-                            updateModelStatus("Downloading local model… $percent%")
-                        }
-                    }
-                } }
-                c.disconnect()
-                if(temp.length() < 200_000_000L) error("Incomplete model download")
-                if(model.exists()) model.delete()
-                if(!temp.renameTo(model)) error("Could not save model file")
-                runOnUiThread {
-                    modelStatusView?.text = "Model saved on this phone. Load it to begin."
-                    modelButton?.text = "Load local AI model"
-                    modelButton?.isEnabled = true
-                }
-            } catch(e: Exception) {
-                temp.delete()
-                runOnUiThread {
-                    modelStatusView?.text = "Download failed: ${e.message}"
-                    modelButton?.isEnabled = true
-                }
-            }
-        }
-    }
-
-    private fun loadModel() {
-        runOnUiThread {
-            modelButton?.isEnabled = false
-            sendButton?.isEnabled = false
-            updateModelStatus("Loading model into phone memory…")
-        }
-        worker.execute {
-            try {
-                val e = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(), cacheDir = cacheDir.absolutePath))
-                e.initialize()
-                val c = e.createConversation(ConversationConfig(systemInstruction = Contents.of(
-                    "You are Reeya, a warm, intelligent, supportive personal AI assistant. Be honest, helpful and practical. You run locally on the user's device."
-                )))
-                engine = e
-                conversation = c
-                runOnUiThread {
-                    modelStatusView?.text = "Reeya is ready — running locally on this phone. Chat works offline."
-                    modelButton?.text = "AI model loaded"
-                    modelButton?.isEnabled = true
-                    sendButton?.isEnabled = true
-                }
-            } catch(e: Exception) {
-                runOnUiThread {
-                    modelStatusView?.text = "Could not load model: ${e.message}. The device may not have enough free RAM or compatible hardware."
-                    modelButton?.isEnabled = true
-                }
-            }
-        }
-    }
-
     private fun sendMessage() {
         val prompt = messageInput?.text?.toString()?.trim().orEmpty()
-        val activeConversation = conversation
         if(prompt.isEmpty()) return
-        if(activeConversation == null) {
-            modelStatusView?.text = "Download and load the local model first."
-            return
-        }
         messageInput?.setText("")
-        chatView?.append("\n\nYou: $prompt\n\nReeya is thinking…")
+        chatView?.append("\\n\\nYOU: $prompt\\n\\nREEYA: Thinking…")
         sendButton?.isEnabled = false
         worker.execute {
             try {
-                val answer = activeConversation.sendMessage(prompt).toString()
+                val history = org.json.JSONArray()
+                chatHistory.takeLast(24).forEach { history.put(it) }
+                val payload = JSONObject().put("message", prompt).put("conversation", history).put("mode", "assistant")
+                val response = serverRequest("POST", "/cloud/chat", payload)
+                val answer = response.optString("reply", "I couldn't create a response.")
+                chatHistory.add(JSONObject().put("role","user").put("content",prompt))
+                chatHistory.add(JSONObject().put("role","assistant").put("content",answer))
                 runOnUiThread {
-                    chatView?.append("\n\nReeya: $answer")
+                    chatView?.append("\\n\\nREEYA: $answer")
                     sendButton?.isEnabled = true
+                    if(voiceReady) tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "reeya_reply")
                 }
             } catch(e: Exception) {
                 runOnUiThread {
-                    chatView?.append("\n\nLocal AI error: ${e.message}")
+                    chatView?.append("\\n\\nSERVER ERROR: ${e.message}")
                     sendButton?.isEnabled = true
                 }
             }
+        }
+    }
+
+    private fun configureFemaleVoice() {
+        val engine = tts ?: return
+        val voices = engine.voices ?: emptySet<Voice>()
+        val preferred = voices.firstOrNull { it.locale.language == "en" && it.name.contains("female", true) }
+            ?: voices.firstOrNull { it.locale.language == "en" && (it.name.contains("samantha", true) || it.name.contains("woman", true)) }
+            ?: voices.firstOrNull { it.locale.language == "en" }
+        if(preferred != null) engine.voice = preferred
+        engine.setPitch(1.08f); engine.setSpeechRate(0.96f); voiceReady = true
+    }
+
+    private fun startVoiceInput() {
+        if(!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "Speech recognition is not available on this device.", Toast.LENGTH_LONG).show(); return
+        }
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 401); return
+        }
+        try {
+            if(speechRecognizer == null) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) { runOnUiThread { Toast.makeText(this@MainActivity,"Listening…",Toast.LENGTH_SHORT).show() } }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) { runOnUiThread { Toast.makeText(this@MainActivity,"Voice input ended. Try again.",Toast.LENGTH_SHORT).show() } }
+                override fun onResults(results: android.os.Bundle?) {
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    runOnUiThread { messageInput?.setText(spoken.orEmpty()); if(!spoken.isNullOrBlank()) sendMessage() }
+                }
+                override fun onPartialResults(partialResults: android.os.Bundle?) {}
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            }
+            speechRecognizer?.startListening(intent)
+        } catch(e: Exception) {
+            Toast.makeText(this, "Could not start voice input: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
     override fun onDestroy() {
-        worker.execute {
-            try { conversation?.close() } catch(_: Exception) {}
-            try { engine?.close() } catch(_: Exception) {}
-        }
+        try { speechRecognizer?.destroy() } catch(_: Exception) {}
+        try { tts?.stop(); tts?.shutdown() } catch(_: Exception) {}
         worker.shutdown()
         super.onDestroy()
     }
