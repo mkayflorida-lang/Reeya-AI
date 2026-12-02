@@ -240,7 +240,7 @@ class MainActivity : Activity() {
             val text = label("▣   $project", 14f, white, true)
             row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
             val remove = TextView(this).apply {
-                text = "Remove"
+                this.text = "Remove"
                 textSize = 11f
                 setTextColor(Color.rgb(210, 145, 165))
                 setPadding(dp(8), dp(6), dp(8), dp(6))
