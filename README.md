@@ -2,6 +2,16 @@
 
 Reeya is a permission-first personal AI assistant. This repository contains an Android companion, a responsive web chat client, and a local-first FastAPI/Ollama backend.
 
+## Android device access foundation
+The Android companion now provides user-initiated access flows for:
+- Opening installed apps through Android launcher intents.
+- Selecting individual files and documents through the Storage Access Framework.
+- Selecting photos through Android's photo picker/document picker.
+- Requesting camera, microphone, contacts, calendar, and notification runtime permissions.
+- Opening Android's notification-access settings and Reeya's app-permission settings.
+
+This is a permission foundation, not unrestricted device control. Android sandboxes app-private data; Reeya cannot read another app's private database, bypass lock screens, silently record, or grant itself special access. Notification reading requires the user to explicitly enable notification access in Android Settings. Accessibility automation, if later added, will be separately opt-in and visibly disclosed. Destructive, financial, messaging, and security-sensitive actions must have confirmation steps.
+
 ## Run the AI backend
 1. Install Python 3.11+ and Ollama.
 2. Run: `ollama pull llama3.2:3b`
@@ -11,8 +21,5 @@ Reeya is a permission-first personal AI assistant. This repository contains an A
 
 The backend uses Ollama at http://127.0.0.1:11434 by default. Set OLLAMA_BASE_URL and OLLAMA_MODEL to customize it. Keep this development API on a trusted network; do not expose it publicly.
 
-## Android
-Open android/ in Android Studio or build with Gradle. The first Android release is a permission dashboard for camera, microphone, and notifications. Special access such as notification reading and accessibility must be enabled by the user in Android Settings.
-
-## Safety and scope
-Permissions are user-initiated and revocable. No silent recording, covert screen capture, credential extraction, or hidden control. Destructive, financial, external, and security-sensitive actions need explicit confirmation. iOS, desktop agents, smart-home control, full automation, and guaranteed background processing are future work—not implemented features in this MVP.
+## Platforms
+Android is the first device target. Desktop agents, iOS companion support, smart-home integrations, deeper notification workflows, and full assistant-to-device command routing remain future work and must be implemented and tested separately.
