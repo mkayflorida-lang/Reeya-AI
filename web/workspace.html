@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080811"><title>Reeya Multiscreen Workspace</title><link rel="stylesheet" href="workspace.css"></head>
+<body>
+<header class="top"><a class="brand" href="index.html"><span class="orb">R</span><span>REEYA <small>MULTISCREEN</small></span></a><div class="top-actions"><span id="connection" class="pill">Connecting…</span><button id="displayMode" class="ghost">TV display mode</button></div></header>
+<main class="layout">
+<aside class="control">
+<p class="eyebrow">VOICE COMMAND CENTRE</p><h1>One voice.<br>Many screens.</h1>
+<label>Workspace mode<select id="mode"><option value="both">Shared + independent screens</option><option value="shared">Shared floating workspace</option><option value="independent">Independent task screens</option></select></label>
+<label>This screen's name<input id="deviceName" maxlength="60" placeholder="e.g. Living room TV"></label>
+<label>Device type<select id="deviceType"><option value="browser">Browser / computer</option><option value="android">Android</option><option value="tv">TV display</option><option value="tablet">Tablet</option></select></label>
+<label>Reeya API address<input id="api" value="http://127.0.0.1:8000"></label>
+<button id="connect" class="secondary">Connect this screen</button>
+<div class="voice"><button id="mic" class="mic">🎙</button><div><b>Talk to Reeya</b><small id="voiceState">Say what task to assign</small></div></div>
+<label>Task instruction<textarea id="instruction" rows="4" placeholder="Research three AI video editors and compare their free plans…"></textarea></label>
+<label>Send task to<select id="target"><option value="">Best available screen</option></select></label>
+<button id="assign" class="primary">＋ Assign task</button>
+<p class="hint">Voice recognition depends on browser support and microphone permission. Review tasks before assigning them.</p>
+</aside>
+<section class="board">
+<div class="board-head"><div><p class="eyebrow">LIVE DEVICE FABRIC</p><h2>Your connected screens</h2></div><button id="refresh" class="ghost">↻ Refresh</button></div>
+<div id="devices" class="devices"><div class="empty">Connect another device by opening this workspace on it and choosing the same Reeya API address.</div></div>
+<div class="board-head task-head"><div><p class="eyebrow">DISTRIBUTED WORK</p><h2>Task activity</h2></div><span id="workerCount" class="pill">0 active tasks</span></div>
+<div id="tasks" class="tasks"><div class="empty">Tasks assigned to connected screens will appear here.</div></div>
+<div class="board-head task-head"><div><p class="eyebrow">WORKSPACE CANVAS</p><h2>Floating windows</h2></div><button id="addWindow" class="ghost">＋ Add window</button></div>
+<div id="canvas" class="canvas"><article class="window"><div class="window-bar"><b>Reeya overview</b><span>LOCAL WINDOW</span></div><p>Arrange research, notes, browser pages and task results here. Shared canvas synchronisation between devices is the next layer; this screen currently provides its own movable workspace.</p></article></div>
+</section>
+</main><script src="workspace.js"></script></body></html>
