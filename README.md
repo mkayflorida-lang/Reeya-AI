@@ -65,3 +65,13 @@ Requirements and limits:
 
 ### Avatar rendering status
 The companion avatar has additional perspective, depth layering, animated orientation and state-reactive presentation. This is a CSS/SVG pseudo-3D holographic treatment, not a full 3D skinned character model. A true 3D face/body with lip-sync and expressive rigging requires a dedicated model asset and renderer.
+
+
+## Reeya distributed device pool (resource-aware scheduling)
+Connected Reeya clients report browser-visible device hints (logical CPU core count, approximate device memory where supported, battery percentage/charging state when available) and an explicit heavy-work opt-in. The scheduler tracks task slots, avoids overloading opted-out/low-battery devices, and routes light/medium/heavy jobs only to devices that meet configured thresholds. Heavy jobs require explicit opt-in, at least 8 GB reported device memory, 6 logical CPU cores, and either at least 40% battery or charging. Serious/critical thermal state is excluded when a native agent reports it.
+
+Important limits:
+- Browser-reported memory is an approximate device-class hint, not live free RAM. Browser APIs do not expose trustworthy system-wide CPU utilisation or thermal readings on every platform. Missing metrics are treated conservatively.
+- The initial web worker still calls the configured Reeya `/chat` backend, so it distributes task orchestration but does not yet run independent local model inference on each phone. True distributed model compute requires a native local worker/runtime on each device and a secure task-execution protocol.
+- Physical RAM and CPU cores cannot be pooled into one OS-level shared memory space by an ordinary app. Reeya distributes independent work and returns results to the main controller. Keep concurrency conservative to avoid heat, battery drain and slowdowns.
+- Device/task state is currently in-memory. Add persistent storage, authenticated per-device identities, signed task payloads and encrypted transport before public deployment.
