@@ -11,7 +11,7 @@
 <label>Reeya API address<input id="api" value="http://127.0.0.1:8000"></label>
 <button id="connect" class="secondary">Connect this screen</button>
 <div class="voice"><button id="mic" class="mic">🎙</button><div><b>Talk to Reeya</b><small id="voiceState">Say what task to assign</small></div></div>
-<label>Task instruction<textarea id="instruction" rows="4" placeholder="Research three AI video editors and compare their free plans…"></textarea></label>
+<label>Task workload<select id="workload"><option value="light">Light · notes and simple tasks</option><option value="medium" selected>Balanced · normal AI tasks</option><option value="heavy">Heavy · requires opted-in powerful device</option></select></label><label class="heavy-opt"><input type="checkbox" id="allowHeavy"> Allow this device to accept heavy work (prefer plugged in)</label><div class="pool-summary" id="poolSummary">Device pool will appear after connecting.</div><label>Task instruction<textarea id="instruction" rows="4" placeholder="Research three AI video editors and compare their free plans…"></textarea></label>
 <label>Send task to<select id="target"><option value="">Best available screen</option></select></label>
 <button id="assign" class="primary">＋ Assign task</button><button id="planProject" class="secondary">✦ Let Reeya split this project</button><div class="diagnostics"><b>System diagnostics</b><small id="diagnosticText">Waiting for connection…</small><button id="checkHealth" class="ghost">Run device check</button></div>
 <p class="hint">Voice recognition depends on browser support and microphone permission. Review tasks before assigning them.</p>
