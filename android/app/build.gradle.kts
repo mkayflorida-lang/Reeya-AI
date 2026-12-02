@@ -11,11 +11,10 @@ android {
         applicationId = "ai.reeya.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
-    // Keep Java and Kotlin bytecode targets aligned for the Android build.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -24,4 +23,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    // Fully on-device text generation; no Reeya API server or cloud inference.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")
 }
