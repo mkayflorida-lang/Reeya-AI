@@ -114,7 +114,7 @@ class MainActivity : Activity() {
     }
 
     private fun navLabel(name: String) = when (name) {
-        "Chat" -> "◉\nChat"
+        "Home" -> "✧\nHome"
         "Devices" -> "▦\nDevices"
         "Projects" -> "▣\nProjects"
         "Memory" -> "◇\nMemory"
@@ -124,7 +124,8 @@ class MainActivity : Activity() {
     private fun showPage(name: String) {
         currentPage = name
         pageTitle.text = when(name) {
-            "Home" -> "Reeya"\n            "Chat" -> "Conversation"
+            "Home" -> "Reeya"
+            "Chat" -> "Conversation"
             "Devices" -> "Device Hub"
             "Projects" -> "Your Projects"
             "Memory" -> "Reeya Memory"
@@ -142,7 +143,8 @@ class MainActivity : Activity() {
         sendButton = null
         pageHost.removeAllViews()
         val page = when(name) {
-            "Home" -> homePage()\n            "Chat" -> chatPage()
+            "Home" -> homePage()
+            "Chat" -> chatPage()
             "Devices" -> devicesPage()
             "Projects" -> projectsPage()
             "Memory" -> memoryPage()
