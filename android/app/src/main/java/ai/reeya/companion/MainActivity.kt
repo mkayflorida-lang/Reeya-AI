@@ -31,7 +31,7 @@ class MainActivity : Activity() {
     private lateinit var pageHost: FrameLayout
     private lateinit var pageTitle: TextView
     private lateinit var navButtons: List<TextView>
-    private var currentPage = "Chat"
+    private var currentPage = "Home"
     private var modelStatusView: TextView? = null
     private var modelButton: Button? = null
     private var chatView: TextView? = null
@@ -64,12 +64,13 @@ class MainActivity : Activity() {
         pageTitle = label("AI Chat", 21f, white, true).apply {
             setPadding(0, dp(18), 0, dp(12))
         }
+        pageTitle.visibility = View.GONE
         root.addView(pageTitle)
         pageHost = FrameLayout(this)
         root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(buildNavigation())
         setContentView(root)
-        showPage("Chat")
+        showPage("Home")
     }
 
     private fun buildHeader(): View {
@@ -98,7 +99,7 @@ class MainActivity : Activity() {
             background = rounded(Color.argb(150, 35, 32, 57), 24, Color.argb(105, 168, 137, 255), 1)
             setPadding(dp(4), dp(7), dp(4), dp(7))
         }
-        val names = listOf("Chat", "Devices", "Projects", "Memory", "Settings")
+        val names = listOf("Home", "Devices", "Projects", "Memory", "Settings")
         navButtons = names.map { name ->
             TextView(this).apply {
                 text = navLabel(name)
@@ -123,14 +124,14 @@ class MainActivity : Activity() {
     private fun showPage(name: String) {
         currentPage = name
         pageTitle.text = when(name) {
-            "Chat" -> "AI Chat"
+            "Home" -> "Reeya"\n            "Chat" -> "Conversation"
             "Devices" -> "Device Hub"
             "Projects" -> "Your Projects"
             "Memory" -> "Reeya Memory"
             else -> "Settings"
         }
         navButtons.forEachIndexed { i, button ->
-            val selected = listOf("Chat", "Devices", "Projects", "Memory", "Settings")[i] == name
+            val selected = listOf("Home", "Devices", "Projects", "Memory", "Settings")[i] == name
             button.setTextColor(if(selected) Color.rgb(207, 185, 255) else muted)
             button.background = if(selected) rounded(Color.argb(190, 90, 57, 145), 15, Color.argb(145, 194, 162, 255), 1) else null
         }
@@ -141,13 +142,146 @@ class MainActivity : Activity() {
         sendButton = null
         pageHost.removeAllViews()
         val page = when(name) {
-            "Chat" -> chatPage()
+            "Home" -> homePage()\n            "Chat" -> chatPage()
             "Devices" -> devicesPage()
             "Projects" -> projectsPage()
             "Memory" -> memoryPage()
             else -> settingsPage()
         }
         pageHost.addView(page, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun homePage(): View {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+        }
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(8), dp(4), dp(18))
+        }
+        content.addView(label("YOUR AI. YOUR WORLD.", 10f, cyan, true).apply {
+            letterSpacing = 0.18f
+            gravity = Gravity.CENTER
+        })
+        content.addView(label("I'm Reeya.", 30f, white, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        content.addView(label("I'm here. What shall we do today?", 13f, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        })
+        val orb = ReeyaOrbView()
+        content.addView(orb, LinearLayout.LayoutParams(dp(228), dp(228)).apply {
+            gravity = Gravity.CENTER
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        })
+        content.addView(label("READY WHEN YOU ARE", 9f, Color.rgb(151, 213, 231), true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.2f
+            setPadding(0, 0, 0, dp(16))
+        })
+        val talk = actionButton("✦   Talk to Reeya") { showPage("Chat") }
+        content.addView(talk, LinearLayout.LayoutParams(-1, dp(54)).apply {
+            leftMargin = dp(10); rightMargin = dp(10)
+        })
+        content.addView(label("I can help you think, create, research and take action.", 12f, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        })
+        content.addView(section("WHAT WOULD YOU LIKE ME TO DO?"))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        row1.addView(homeAction("⌘", "Connect devices", "Control your device network") { showPage("Devices") }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { rightMargin = dp(5) })
+        row1.addView(homeAction("◇", "Continue a project", "Pick up where you left off") { showPage("Projects") }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { leftMargin = dp(5) })
+        actions.addView(row1)
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        row2.addView(homeAction("✧", "Remember this", "Manage Reeya's memory") { showPage("Memory") }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { rightMargin = dp(5) })
+        row2.addView(homeAction("⚙", "Personalise Reeya", "Privacy and preferences") { showPage("Settings") }, LinearLayout.LayoutParams(0, dp(112), 1f).apply { leftMargin = dp(5) })
+        actions.addView(row2)
+        content.addView(actions)
+        scroll.addView(content)
+        outer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        return outer
+    }
+
+    private fun homeAction(symbol: String, title: String, subtitle: String, action: () -> Unit): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(10), dp(12))
+            background = rounded(Color.argb(92, 29, 35, 61), 18, Color.argb(120, 80, 196, 229), 1)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+            addView(label(symbol, 20f, cyan, true))
+            addView(label(title, 13f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+            addView(label(subtitle, 10f, muted, false))
+        }
+
+    private inner class ReeyaOrbView : View(this@MainActivity) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val bounds = android.graphics.RectF()
+        private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3600L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { invalidate() }
+        }
+        init { animator.start() }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val t = (animator.animatedValue as? Float) ?: 0f
+            val pulse = 1f + 0.025f * kotlin.math.sin(t * Math.PI * 2).toFloat()
+            val radius = width.coerceAtMost(height) * 0.34f * pulse
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.shader = android.graphics.RadialGradient(cx, cy, radius * 1.55f,
+                intArrayOf(Color.argb(70, 91, 69, 255), Color.argb(25, 44, 191, 238), Color.TRANSPARENT),
+                null, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius * 1.55f, paint)
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = dp(1.4).toFloat()
+            paint.color = Color.argb(190, 102, 216, 248)
+            canvas.save()
+            canvas.rotate(t * 360f, cx, cy)
+            bounds.set(cx - radius * 1.23f, cy - radius * 0.72f, cx + radius * 1.23f, cy + radius * 0.72f)
+            canvas.drawOval(bounds, paint)
+            paint.color = Color.argb(170, 177, 126, 255)
+            bounds.set(cx - radius * 0.82f, cy - radius * 1.18f, cx + radius * 0.82f, cy + radius * 1.18f)
+            canvas.drawOval(bounds, paint)
+            canvas.restore()
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.shader = android.graphics.RadialGradient(cx - radius * .25f, cy - radius * .3f, radius * 1.2f,
+                intArrayOf(Color.rgb(166, 127, 255), Color.rgb(62, 108, 185), Color.rgb(8, 20, 42)),
+                null, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = dp(1).toFloat()
+            paint.color = Color.argb(210, 193, 169, 255)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.color = Color.WHITE
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = radius * .82f
+            paint.setShadowLayer(dp(12).toFloat(), 0f, 0f, purple)
+            canvas.drawText("R", cx, cy + radius * .29f, paint)
+            paint.clearShadowLayer()
+            paint.color = cyan
+            canvas.drawCircle(cx + radius * .85f, cy - radius * .72f, dp(4).toFloat(), paint)
+        }
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
     }
 
     private fun chatPage(): View {
