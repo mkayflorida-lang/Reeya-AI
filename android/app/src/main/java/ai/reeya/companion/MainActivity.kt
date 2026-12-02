@@ -28,10 +28,97 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(9,9,20)
-        window.navigationBarColor = Color.rgb(9,9,20)
+        window.statusBarColor = Color.rgb(8, 9, 18)
+        window.navigationBarColor = Color.rgb(8, 9, 18)
         val root = LinearLayout(this).apply { orientation = 1; setPadding(20,28,20,20); setBackgroundColor(Color.rgb(9,9,20)) }
-        root.addView(TextView(this).apply { text="Reeya AI"; textSize=30f; setTextColor(Color.WHITE) })
+        // Reeya UI refresh: responsive dark companion layout with violet holographic accents.
+        val root = LinearLayout(this).apply {
+            orientation = 1
+            setPadding(20, 28, 20, 20)
+            setBackgroundColor(Color.rgb(8, 9, 18))
+        }
+        val header = LinearLayout(this).apply { orientation = 0; gravity = android.view.Gravity.CENTER_VERTICAL }
+        val logo = TextView(this).apply {
+            text = "R"; textSize = 24f; gravity = android.view.Gravity.CENTER
+            setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(112, 82, 210))
+        }
+        header.addView(logo, LinearLayout.LayoutParams(52, 52))
+        val heading = LinearLayout(this).apply { orientation = 1; setPadding(14, 0, 0, 0) }
+        heading.addView(TextView(this).apply { text = "REEYA"; textSize = 22f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
+        heading.addView(TextView(this).apply { text = "PERSONAL AI COMPANION"; textSize = 10f; setTextColor(Color.rgb(165, 157, 194)) })
+        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply { text = "● PRIVATE"; textSize = 10f; setTextColor(Color.rgb(143, 230, 185)); setPadding(12, 8, 12, 8); setBackgroundColor(Color.rgb(24, 52, 43)) })
+        root.addView(header)
+
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply { orientation = 1; setPadding(0, 26, 0, 10) }
+        content.addView(TextView(this).apply {
+            text = "Your space. Your intelligence."
+            textSize = 26f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        content.addView(TextView(this).apply {
+            text = "A private assistant that runs on your device."
+            textSize = 14f; setTextColor(Color.rgb(166, 168, 190)); setPadding(0, 8, 0, 20)
+        })
+        val welcome = LinearLayout(this).apply {
+            orientation = 1; setPadding(20, 20, 20, 20)
+            setBackgroundColor(Color.rgb(35, 29, 64))
+        }
+        welcome.addView(TextView(this).apply { text = "✦  HELLO, I'M REEYA"; textSize = 17f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
+        welcome.addView(TextView(this).apply {
+            text = "Ask questions, explore ideas and plan your next move. Your conversations stay on this phone."
+            textSize = 13f; setTextColor(Color.rgb(218, 212, 240)); setPadding(0, 12, 0, 0)
+        })
+        content.addView(welcome)
+
+        content.addView(TextView(this).apply {
+            text = "LOCAL AI ENGINE"; textSize = 11f; setTextColor(Color.rgb(174, 154, 230)); setPadding(0, 24, 0, 10)
+        })
+        val modelCard = LinearLayout(this).apply {
+            orientation = 1; setPadding(16, 16, 16, 16)
+            setBackgroundColor(Color.rgb(20, 22, 38))
+        }
+        modelCard.addView(TextView(this).apply { text = "Qwen 3 · 0.6B"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
+        status = TextView(this).apply { setTextColor(Color.rgb(169, 171, 193)); textSize = 12f; setPadding(0, 10, 0, 12) }
+        modelCard.addView(status)
+        loadButton = Button(this).apply {
+            isAllCaps = false; text = if (model.exists()) "Load local AI" else "Download model · ~330 MB"
+            setOnClickListener { if (model.exists()) loadModel() else downloadModel() }
+        }
+        modelCard.addView(loadButton)
+        content.addView(modelCard)
+
+        content.addView(TextView(this).apply {
+            text = "CONVERSATION"; textSize = 11f; setTextColor(Color.rgb(174, 154, 230)); setPadding(0, 24, 0, 10)
+        })
+        chat = TextView(this).apply {
+            text = "REEYA\nHi! I'm here. Download and load my local model once, then we can chat offline."
+            textSize = 14f; setTextColor(Color.WHITE); setPadding(16, 16, 16, 16)
+            setBackgroundColor(Color.rgb(20, 22, 38))
+        }
+        content.addView(chat, LinearLayout.LayoutParams(-1, 300))
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        input = EditText(this).apply {
+            hint = "Message Reeya…"; textSize = 15f; setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY); minLines = 1; maxLines = 4; setPadding(14, 12, 14, 12)
+        }
+        root.addView(input)
+        sendButton = Button(this).apply {
+            text = "Send"; isAllCaps = false; isEnabled = false
+            setOnClickListener { sendMessage() }
+        }
+        root.addView(sendButton)
+        root.addView(TextView(this).apply {
+            text = "YOUR DATA STAYS ON THIS DEVICE"
+            textSize = 10f; setTextColor(Color.rgb(125, 128, 151)); gravity = android.view.Gravity.CENTER
+            setPadding(0, 14, 0, 0)
+        })
+        setContentView(root)
+        status.text = modelStatus()
+        if (model.exists()) loadButton.text = "Load local AI"
+
         root.addView(TextView(this).apply { text="Private, on-device AI. No Reeya server. No Ollama. No cloud chat API."; textSize=14f; setTextColor(Color.LTGRAY) })
         status = TextView(this).apply { setTextColor(Color.rgb(220,210,255)); textSize=14f; setPadding(0,14,0,12) }
         root.addView(status)
