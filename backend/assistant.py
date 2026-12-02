@@ -92,7 +92,8 @@ async def plan_project(body: PlanRequest):
             continue
         eligible_devices = [d for d in online if eligible(d, "medium", [])]
         if not eligible_devices:
-            break\n        device_id = choose_device(eligible_devices)["device_id"]
+            break
+        device_id = choose_device(eligible_devices)["device_id"]
         task_id = secrets.token_urlsafe(12)
         task = {
             "task_id": task_id,
