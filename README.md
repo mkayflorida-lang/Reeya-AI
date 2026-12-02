@@ -25,3 +25,9 @@ The backend uses Ollama at http://127.0.0.1:11434 by default. Set OLLAMA_BASE_UR
 
 ## Platforms
 Android is the first device target. Desktop agents, iOS companion support, smart-home integrations, deeper notification workflows, and full assistant-to-device command routing remain future work and must be implemented and tested separately.
+
+
+## Distributed multiscreen workspace (initial implementation)
+Open `web/workspace.html` on each screen using the same reachable Reeya API address. Each browser registers as a device, sends heartbeats, receives tasks assigned to it, and runs those tasks through the configured local Ollama model. The dashboard supports shared/independent mode selection, device status, voice dictation where the browser supports the Web Speech API, task assignment, and local movable/resizable note windows. The chat home page links to the workspace.
+
+The first task router uses in-memory queues: tasks and device registrations are lost when the backend restarts. AI workers currently perform model-based reasoning and drafting only; they do not autonomously browse the web, control arbitrary apps, or synchronise live window positions/content between screens. Those capabilities require dedicated browser/search tools, authenticated device agents, persistent storage, and a real-time event channel. Use `REEYA_WORKSPACE_TOKEN` as a shared bearer token when pairing devices; without it, the workspace API is suitable only for local development on a trusted network. Do not expose this API to the public internet without HTTPS, per-device authentication, authorization, and rate limits.
