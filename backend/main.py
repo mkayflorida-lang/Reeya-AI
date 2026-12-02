@@ -12,6 +12,8 @@ from workspace import router as workspace_router
 app.include_router(workspace_router)
 from assistant import router as assistant_router
 app.include_router(assistant_router)
+from memory import router as memory_router
+app.include_router(memory_router)
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv('CORS_ORIGINS', '*').split(','), allow_credentials=False, allow_methods=['GET','POST'], allow_headers=['*'])
 
 class Message(BaseModel):
