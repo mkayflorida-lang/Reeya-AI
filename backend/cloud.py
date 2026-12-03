@@ -310,6 +310,14 @@ def save_memory(body: MemoryBody, x_reeya_profile: Optional[str] = Header(defaul
         return {"ok":True,"memory":{"id":item,"category":body.category,"content":body.content.strip()}}
     finally: con.close()
 
+@router.delete("/memory")
+def clear_memory(x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try:
+        cur=con.execute("DELETE FROM memory WHERE profile=?",(p,)); con.commit()
+        return {"ok":True,"deleted":cur.rowcount}
+    finally: con.close()
+
 @router.delete("/memory/{item_id}")
 def delete_memory(item_id:str,x_reeya_profile:Optional[str]=Header(default=None)):
     p=profile(x_reeya_profile); con=db()
