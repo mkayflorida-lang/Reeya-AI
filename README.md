@@ -26,13 +26,13 @@ Configure these environment variables in the Render service:
 
 | Variable | Purpose |
 |---|---|
-| `AI_BASE_URL` | OpenAI-compatible inference endpoint; defaults to `https://api.openai.com/v1` |
+| `AI_BASE_URL` | OpenAI-compatible inference endpoint; defaults to the Gemini OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai` |
 | `AI_API_KEY` | Secret key for the selected hosted inference provider |
-| `AI_MODEL` | Model name accepted by that provider; defaults to `gpt-4o-mini` |
+| `AI_MODEL` | Model name accepted by that provider; defaults to `gemini-3.8-flash` |
 | `TAVILY_API_KEY` | Optional key for live web research |
 | `REEYA_DATA_DIR` | Persistent data directory; use `/var/data` when a Render disk is mounted |
 
-**Important:** Render does not provide model inference merely because the API is deployed. Reeya's AI chat remains unavailable until a hosted inference provider and valid API key are configured. Provider usage may have costs or rate limits. The API supports OpenAI-compatible endpoints so a provider with a free tier can be selected without changing the Android app.
+**Important:** Render does not provide model inference merely because the API is deployed. Reeya's AI chat remains unavailable until a hosted inference provider and valid API key are configured. Provider usage may have costs or rate limits. The default is Gemini 3.8 Flash through Google AI Studio, which currently offers a free tier for selected models. Google states that free-tier prompts and outputs may be used to improve its products; choose a paid tier or another provider if that data policy is not acceptable. The API remains configurable for other OpenAI-compatible providers.
 
 The new cloud API exposes `/cloud/chat`, `/cloud/chat/history`, `/cloud/memory`, `/cloud/projects`, `/cloud/files`, `/cloud/research`, `/cloud/devices`, and `/cloud/tasks`. Android sends a private high-entropy `X-Reeya-Profile` key to scope the user's data. Keep that key private.
 
