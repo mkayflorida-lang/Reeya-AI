@@ -239,6 +239,23 @@ async def chat(body: ChatBody, x_reeya_profile: Optional[str] = Header(default=N
             row = con.execute("SELECT name,content FROM projects WHERE id=? AND profile=?",(body.project_id,p)).fetchone()
             if row: project = dict(row)
         context = [{"role":"system","content":system_prompt(memories,project,body.mode)}]
+        if body.mode == "research":
+            if not TAVILY_API_KEY:
+                raise HTTPException(status_code=503, detail="Live research is not configured. Add TAVILY_API_KEY to Reeya server settings.")
+            try:
+                async with httpx.AsyncClient(timeout=30) as research_client:
+                    research_response = await research_client.post(
+                        "https://api.tavily.com/search",
+                        json={"api_key":TAVILY_API_KEY,"query":body.message,"search_depth":"advanced","max_results":8})
+                    research_response.raise_for_status()
+                    research_data = research_response.json()
+                sources = research_data.get("results",[])
+                source_context = "\\n".join(
+                    f"Source: {item.get('title','Untitled')}\\nURL: {item.get('url','')}\\nExtract: {item.get('content','')}"
+                    for item in sources)
+                context.append({"role":"system","content":"Use these live search results as evidence. Cite their exact URLs in your answer. If sources disagree, explain that.\\n"+source_context})
+            except httpx.HTTPError as exc:
+                raise HTTPException(status_code=502,detail="Live research provider request failed.") from exc
         # Server-side history survives app restarts and device changes.
         previous = con.execute(
           "SELECT role,content FROM chat_messages WHERE profile=? ORDER BY created DESC LIMIT 30",(p,)).fetchall()
