@@ -44,6 +44,14 @@ def db():
       id TEXT PRIMARY KEY, profile TEXT NOT NULL, project_id TEXT,
       filename TEXT NOT NULL, stored_name TEXT NOT NULL, mime TEXT NOT NULL,
       size INTEGER NOT NULL, created REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS devices(
+      id TEXT NOT NULL, profile TEXT NOT NULL, name TEXT NOT NULL, device_type TEXT NOT NULL,
+      capabilities TEXT NOT NULL, display_mode TEXT NOT NULL, cpu_cores INTEGER,
+      memory_gb REAL, battery_percent INTEGER, charging INTEGER,
+      last_seen REAL NOT NULL, PRIMARY KEY(id,profile));
+    CREATE TABLE IF NOT EXISTS tasks(
+      id TEXT PRIMARY KEY, profile TEXT NOT NULL, target_device TEXT, title TEXT NOT NULL,
+      instruction TEXT NOT NULL, status TEXT NOT NULL, result TEXT, created REAL NOT NULL, updated REAL NOT NULL);
     """)
     return con
 
@@ -65,6 +73,22 @@ class ProjectBody(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
     content: str = Field(default="", max_length=30000)
+
+class DeviceBody(BaseModel):
+    device_id: str = Field(min_length=3, max_length=100)
+    name: str = Field(min_length=1, max_length=100)
+    device_type: str = Field(default="android", max_length=30)
+    capabilities: list[str] = Field(default_factory=list, max_length=40)
+    display_mode: str = Field(default="workspace", pattern="^(workspace|independent|display)$")
+    cpu_cores: int | None = Field(default=None, ge=1, le=512)
+    memory_gb: float | None = Field(default=None, ge=0.25, le=2048)
+    battery_percent: int | None = Field(default=None, ge=0, le=100)
+    charging: bool | None = None
+
+class TaskBody(BaseModel):
+    title: str = Field(min_length=1, max_length=180)
+    instruction: str = Field(min_length=1, max_length=8000)
+    target_device: str | None = None
 
 def system_prompt(memories, project, mode):
     memory_text = "\n".join("- " + m["content"] for m in memories) or "No saved memories yet."
@@ -103,6 +127,95 @@ async def call_model(messages):
         raise HTTPException(status_code=502, detail="AI provider error: " + detail) from exc
     except (httpx.HTTPError, KeyError, ValueError) as exc:
         raise HTTPException(status_code=502, detail="Could not get a response from the configured AI provider.") from exc
+
+
+@router.post("/devices/register")
+def register_device(body:DeviceBody,x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); now=time.time(); con=db()
+    try:
+        con.execute("""INSERT INTO devices(id,profile,name,device_type,capabilities,display_mode,cpu_cores,memory_gb,battery_percent,charging,last_seen)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id,profile) DO UPDATE SET
+          name=excluded.name,device_type=excluded.device_type,capabilities=excluded.capabilities,
+          display_mode=excluded.display_mode,cpu_cores=excluded.cpu_cores,memory_gb=excluded.memory_gb,
+          battery_percent=excluded.battery_percent,charging=excluded.charging,last_seen=excluded.last_seen""",
+          (body.device_id,p,body.name,body.device_type,json.dumps(body.capabilities),body.display_mode,
+           body.cpu_cores,body.memory_gb,body.battery_percent,int(body.charging) if body.charging is not None else None,now))
+        con.commit()
+        return {"ok":True,"device":{"device_id":body.device_id,"name":body.name,"device_type":body.device_type,"online":True,"last_seen":now}}
+    finally: con.close()
+
+@router.get("/devices")
+def cloud_devices(x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); now=time.time(); con=db()
+    try:
+        rows=con.execute("SELECT * FROM devices WHERE profile=? ORDER BY name",(p,)).fetchall()
+        result=[]
+        for r in rows:
+            item=dict(r); item["capabilities"]=json.loads(item["capabilities"])
+            item["online"]=now-item["last_seen"]<90
+            item["charging"]=bool(item["charging"]) if item["charging"] is not None else None
+            result.append(item)
+        return {"devices":result,"online_devices":sum(1 for d in result if d["online"])}
+    finally: con.close()
+
+@router.post("/devices/heartbeat/{device_id}")
+def device_heartbeat(device_id:str,x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try:
+        cur=con.execute("UPDATE devices SET last_seen=? WHERE id=? AND profile=?",(time.time(),device_id,p)); con.commit()
+        if not cur.rowcount: raise HTTPException(status_code=404,detail="Device is not registered to this Reeya profile.")
+        return {"ok":True}
+    finally: con.close()
+
+@router.delete("/devices/{device_id}")
+def remove_device(device_id:str,x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try:
+        cur=con.execute("DELETE FROM devices WHERE id=? AND profile=?",(device_id,p)); con.commit()
+        if not cur.rowcount: raise HTTPException(status_code=404,detail="Device not found.")
+        return {"ok":True}
+    finally: con.close()
+
+@router.post("/tasks")
+def create_cloud_task(body:TaskBody,x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); now=time.time(); tid=uuid.uuid4().hex; con=db()
+    try:
+        if body.target_device and not con.execute("SELECT 1 FROM devices WHERE id=? AND profile=?",(body.target_device,p)).fetchone():
+            raise HTTPException(status_code=404,detail="Target device is not paired.")
+        con.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?)",
+          (tid,p,body.target_device,body.title,body.instruction,"queued",None,now,now)); con.commit()
+        return {"ok":True,"task_id":tid,"status":"queued"}
+    finally: con.close()
+
+@router.get("/tasks")
+def list_cloud_tasks(x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try: return {"tasks":[dict(r) for r in con.execute("SELECT * FROM tasks WHERE profile=? ORDER BY created DESC LIMIT 100",(p,)).fetchall()]}
+    finally: con.close()
+
+@router.get("/tasks/next/{device_id}")
+def next_cloud_tasks(device_id:str,x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try:
+        if not con.execute("SELECT 1 FROM devices WHERE id=? AND profile=?",(device_id,p)).fetchone():
+            raise HTTPException(status_code=404,detail="Device is not paired.")
+        rows=con.execute("SELECT * FROM tasks WHERE profile=? AND status='queued' AND (target_device IS NULL OR target_device=?) ORDER BY created LIMIT 3",(p,device_id)).fetchall()
+        now=time.time()
+        for r in rows: con.execute("UPDATE tasks SET status='accepted',updated=? WHERE id=?",(now,r["id"]))
+        con.commit()
+        return {"tasks":[dict(r) for r in rows]}
+    finally: con.close()
+
+@router.post("/tasks/{task_id}/result")
+def update_cloud_task(task_id:str,body:dict,x_reeya_profile:Optional[str]=Header(default=None)):
+    p=profile(x_reeya_profile); status=str(body.get("status","completed"))
+    if status not in ("running","completed","failed","paused"): raise HTTPException(status_code=400,detail="Invalid task status.")
+    result=str(body.get("result",""))[:12000]; con=db()
+    try:
+        cur=con.execute("UPDATE tasks SET status=?,result=?,updated=? WHERE id=? AND profile=?",(status,result,time.time(),task_id,p)); con.commit()
+        if not cur.rowcount: raise HTTPException(status_code=404,detail="Task not found.")
+        return {"ok":True}
+    finally: con.close()
 
 @router.get("/status")
 def cloud_status():
