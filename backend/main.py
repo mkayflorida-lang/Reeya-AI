@@ -6,16 +6,12 @@ from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from workspace import router as workspace_router
 from assistant import router as assistant_router
-from memory import router as legacy_memory_router
 from realtime import router as realtime_router
 from cloud import router as cloud_router, chat as cloud_chat, ChatBody, AI_API_KEY, AI_MODEL, AI_BASE_URL
 
 app = FastAPI(title="Reeya AI Cloud", version="1.0.0")
-app.include_router(workspace_router)
 app.include_router(assistant_router)
-app.include_router(legacy_memory_router)
 app.include_router(realtime_router)
 app.include_router(cloud_router)
 app.add_middleware(
