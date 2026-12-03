@@ -20,6 +20,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.provider.MediaStore
 import android.util.Base64
 import java.util.Locale
 import org.json.JSONObject
@@ -350,7 +352,41 @@ class MainActivity : Activity() {
         coming.addView(actionButton("Connect this device to Reeya server") { connectToReeyaServer() })
         coming.addView(actionButton("Refresh connected devices") { refreshReeyaPool() })
         body.addView(coming)
+        body.addView(section("THIS PHONE · APPROVED CONTROLS"))
+        val controls=card()
+        controls.addView(actionButton("Open an installed app") { showInstalledApps() })
+        controls.addView(actionButton("Open Android Settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) })
+        controls.addView(actionButton("Open this app's permission settings") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+packageName)))
+        })
+        controls.addView(actionButton("Notification access settings") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        controls.addView(actionButton("Open camera") { startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) })
+        controls.addView(actionButton("Request contacts and calendar access") {
+            val needed=mutableListOf<String>()
+            if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) needed.add(android.Manifest.permission.READ_CONTACTS)
+            if(checkSelfPermission(android.Manifest.permission.READ_CALENDAR)!=android.content.pm.PackageManager.PERMISSION_GRANTED) needed.add(android.Manifest.permission.READ_CALENDAR)
+            if(needed.isNotEmpty()) requestPermissions(needed.toTypedArray(),403)
+            else Toast.makeText(this,"Contacts and calendar permissions are already granted.",Toast.LENGTH_SHORT).show()
+        })
+        controls.addView(actionButton("Power and system-control limits") {
+            AlertDialog.Builder(this).setTitle("Android system controls")
+                .setMessage("Reeya can open supported settings and apps with your approval. Android does not let an ordinary app silently power off, restart, or turn on a fully powered-off phone.")
+                .setPositiveButton("OK",null).show()
+        })
+        body.addView(controls)
         return wrap(body)
+    }
+
+    private fun showInstalledApps() {
+        val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps=packageManager.queryIntentActivities(intent,0).sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        val labels=apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Open an app").setItems(labels) { _,which ->
+            val info=apps[which].activityInfo
+            val launch=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(info.packageName,info.name)
+            try { startActivity(launch) } catch(e:Exception) { Toast.makeText(this,"Could not open app: ${e.message}",Toast.LENGTH_LONG).show() }
+        }.setNegativeButton("Cancel",null).show()
     }
 
     private fun connectToReeyaServer() {
