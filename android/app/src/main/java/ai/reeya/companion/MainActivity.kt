@@ -36,8 +36,6 @@ class MainActivity : Activity() {
     private lateinit var pageTitle: TextView
     private lateinit var navButtons: List<TextView>
     private var currentPage = "Home"
-    private var modelStatusView: TextView? = null
-    private var modelButton: Button? = null
     private var chatView: TextView? = null
     private var messageInput: EditText? = null
     private var sendButton: Button? = null
@@ -252,7 +250,7 @@ class MainActivity : Activity() {
             canvas.drawCircle(cx, cy, radius * 1.55f, paint)
             paint.shader = null
             paint.style = android.graphics.Paint.Style.STROKE
-            paint.strokeWidth = dp(1.4).toFloat()
+            paint.strokeWidth = dp(1).toFloat()
             paint.color = Color.argb(190, 102, 216, 248)
             canvas.save()
             canvas.rotate(t * 360f, cx, cy)
@@ -400,120 +398,132 @@ class MainActivity : Activity() {
         } finally { connection.disconnect() }
     }
     private fun projectsPage(): View {
-        val body = pageScroll()
-        body.addView(hero("YOUR WORK, IN ONE PLACE", "Create spaces for research, plans and conversations. Project names are saved locally on this phone."))
-        body.addView(actionButton("+  New project") { createProject() })
-        body.addView(section("SAVED PROJECTS"))
-        val container = card()
-        val projects = prefs.getStringSet("projects", emptySet())?.toList()?.sorted().orEmpty()
-        if(projects.isEmpty()) {
-            container.addView(label("No projects yet", 15f, white, true))
-            container.addView(label("Create your first project to give your work a home.", 12f, muted, false).apply { setPadding(0, dp(6), 0, 0) })
-        } else projects.forEach { project ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-            val text = label("▣   $project", 14f, white, true)
-            row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-            val remove = TextView(this).apply {
-                this.text = "Remove"
-                textSize = 11f
-                setTextColor(Color.rgb(210, 145, 165))
-                setPadding(dp(8), dp(6), dp(8), dp(6))
-                setOnClickListener { deleteProject(project) }
-            }
-            row.addView(remove)
-            container.addView(row)
-            container.addView(divider())
-        }
-        body.addView(container)
+        val body=pageScroll()
+        body.addView(hero("YOUR WORK, IN ONE PLACE","Projects live in Reeya Cloud and are available to your paired devices."))
+        body.addView(actionButton("+ New cloud project") { createProject() })
+        body.addView(actionButton("Refresh projects") { loadProjects() })
+        body.addView(section("CLOUD PROJECTS"))
+        body.addView(card().apply { addView(label("Loading projects…",13f,muted,false)) })
+        loadProjects()
         return wrap(body)
+    }
+
+    private fun loadProjects() {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/projects").optJSONArray("projects") ?: org.json.JSONArray()
+                runOnUiThread {
+                    if(currentPage!="Projects") return@runOnUiThread
+                    pageHost.removeAllViews()
+                    val body=pageScroll()
+                    body.addView(hero("YOUR CLOUD PROJECTS","Your work is stored in Reeya Cloud."))
+                    body.addView(actionButton("+ New cloud project") { createProject() })
+                    val list=card()
+                    if(arr.length()==0) list.addView(label("No projects yet. Create your first project.",13f,muted,false))
+                    for(i in 0 until arr.length()) {
+                        val p=arr.getJSONObject(i); val id=p.optString("id"); val name=p.optString("name")
+                        list.addView(label(name,15f,white,true))
+                        list.addView(label(p.optString("description"),11f,muted,false))
+                        list.addView(actionButton("Open and edit") { openProject(id,name,p.optString("content")) })
+                        list.addView(divider())
+                    }
+                    body.addView(list); pageHost.addView(wrap(body))
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Cloud projects: ${e.message}",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun openProject(id:String,name:String,content:String) {
+        val body=pageScroll(); body.addView(hero(name,"Project notes and working content"))
+        val editor=EditText(this).apply { setText(content); minLines=8; setTextColor(white); setHintTextColor(Color.GRAY); hint="Add project notes…"; setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(panel,15,Color.argb(100,165,132,255),1) }
+        body.addView(editor)
+        body.addView(actionButton("Save to cloud") {
+            val payload=JSONObject().put("name",name).put("description","").put("content",editor.text.toString())
+            worker.execute { try { serverRequest("PUT","/cloud/projects/$id",payload); runOnUiThread { Toast.makeText(this,"Project saved",Toast.LENGTH_SHORT).show() } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() } } }
+        })
+        body.addView(actionButton("Back to projects") { showPage("Projects") })
+        pageHost.removeAllViews(); pageHost.addView(wrap(body))
     }
 
     private fun memoryPage(): View {
-        val body = pageScroll()
-        body.addView(hero("YOUR MEMORY, YOUR CONTROL", "Save useful notes for Reeya. These entries stay in this app's private storage on this phone."))
-        body.addView(section("ADD A MEMORY"))
-        val editor = EditText(this).apply {
-            hint = "Something Reeya should remember…"
-            textSize = 13f
-            setTextColor(white)
-            setHintTextColor(Color.GRAY)
-            minLines = 2
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(panel, 15, Color.argb(100, 165, 132, 255), 1)
-        }
+        val body=pageScroll()
+        body.addView(hero("YOUR MEMORY, YOUR CONTROL","Reeya uses these cloud memories as context when answering you."))
+        val editor=EditText(this).apply { hint="Something Reeya should remember…"; minLines=2; setTextColor(white); setHintTextColor(Color.GRAY); setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(panel,15,Color.argb(100,165,132,255),1) }
         body.addView(editor)
-        body.addView(actionButton("Save memory on this device") {
-            val value = editor.text.toString().trim()
-            if(value.isNotEmpty()) {
-                val items = prefs.getStringSet("memories", emptySet())?.toMutableSet() ?: mutableSetOf()
-                items.add(value)
-                prefs.edit().putStringSet("memories", items).apply()
-                showPage("Memory")
-            }
+        body.addView(actionButton("Save memory to Reeya") {
+            val value=editor.text.toString().trim()
+            if(value.isNotEmpty()) worker.execute { try { serverRequest("POST","/cloud/memory",JSONObject().put("content",value).put("category","personal")); runOnUiThread { showPage("Memory") } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Memory save failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
         })
-        body.addView(section("SAVED MEMORIES"))
-        val saved = card()
-        val memories = prefs.getStringSet("memories", emptySet())?.toList().orEmpty()
-        if(memories.isEmpty()) saved.addView(label("Nothing saved yet. Add a note above when you want Reeya to keep it.", 12f, muted, false))
-        memories.forEach { memory ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-            row.addView(label(memory, 13f, white, false))
-            row.addView(TextView(this).apply {
-                text = "Delete"
-                textSize = 11f
-                setTextColor(Color.rgb(220, 142, 165))
-                setPadding(0, dp(8), 0, 0)
-                setOnClickListener {
-                    val updated = prefs.getStringSet("memories", emptySet())?.toMutableSet() ?: mutableSetOf()
-                    updated.remove(memory)
-                    prefs.edit().putStringSet("memories", updated).apply()
-                    showPage("Memory")
-                }
-            })
-            saved.addView(row)
-            saved.addView(divider())
-        }
-        body.addView(saved)
+        body.addView(section("SAVED CLOUD MEMORIES"))
+        body.addView(card().apply { addView(label("Loading…",13f,muted,false)) })
+        loadMemories()
         return wrap(body)
     }
 
+    private fun loadMemories() {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/memory").optJSONArray("memories") ?: org.json.JSONArray()
+                runOnUiThread {
+                    if(currentPage!="Memory") return@runOnUiThread
+                    pageHost.removeAllViews(); val body=pageScroll()
+                    body.addView(hero("YOUR MEMORY, YOUR CONTROL","Reeya reads these memories when relevant."))
+                    val list=card()
+                    if(arr.length()==0) list.addView(label("Nothing saved yet.",13f,muted,false))
+                    for(i in 0 until arr.length()) {
+                        val item=arr.getJSONObject(i); val id=item.optString("id")
+                        list.addView(label(item.optString("content"),13f,white,false))
+                        list.addView(actionButton("Delete memory") { worker.execute { try { serverRequest("DELETE","/cloud/memory/$id"); runOnUiThread { loadMemories() } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() } } } })
+                        list.addView(divider())
+                    }
+                    body.addView(list); pageHost.addView(wrap(body))
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Cloud memory: ${e.message}",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
     private fun settingsPage(): View {
-        val body = pageScroll()
-        body.addView(hero("MAKE REEYA YOURS", "Manage privacy, local AI and the app experience."))
-        body.addView(section("AI & PRIVACY"))
-        val ai = card()
-        ai.addView(settingRow("Local AI model", if(model.exists()) "Downloaded on this phone" else "Not downloaded"))
-        ai.addView(divider())
-        ai.addView(settingRow("Cloud chat", "Off · conversations use the local model"))
-        ai.addView(divider())
-        ai.addView(settingRow("Memory storage", "Private app storage on this device"))
-        body.addView(ai)
-        body.addView(section("APP"))
-        val app = card()
-        app.addView(settingRow("App version", "0.3.0"))
-        app.addView(divider())
-        app.addView(settingRow("Appearance", "Dark · Electric violet"))
-        app.addView(divider())
-        app.addView(settingRow("Permissions", "Requested only when a feature needs them"))
-        body.addView(app)
-        body.addView(section("ABOUT REEYA"))
-        val about = card()
-        about.addView(label("Reeya AI is designed to keep local AI processing on your device. Device pairing, voice controls and advanced integrations will be added as real permission-based features—not simulated switches.", 12f, muted, false))
-        return wrap(body.apply { addView(about) })
+        val body=pageScroll()
+        body.addView(hero("MAKE REEYA YOURS","Cloud-powered AI. This phone is the interface and controller."))
+        body.addView(section("SERVER"))
+        val server=card()
+        server.addView(settingRow("Reeya server",serverBaseUrl))
+        server.addView(actionButton("Check AI and service status") {
+            worker.execute { try {
+                val status=serverRequest("GET","/cloud/status")
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya Cloud")
+                    .setMessage("Server: online\nAI configured: "+status.optBoolean("ai_configured")+"\nModel: "+status.optString("ai_model","Not configured")+"\nResearch configured: "+status.optBoolean("research_configured"))
+                    .setPositiveButton("OK",null).show() }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Server check failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
+        })
+        body.addView(server)
+        body.addView(section("VOICE"))
+        body.addView(card().apply {
+            addView(settingRow("Voice input","Speech recognition; microphone permission required"))
+            addView(divider())
+            addView(settingRow("Spoken replies","Selects a female-labelled English voice when available"))
+        })
+        body.addView(section("PRIVACY"))
+        body.addView(card().apply {
+            addView(settingRow("AI processing","Server-powered through your configured AI provider"))
+            addView(divider())
+            addView(settingRow("Memory and projects","Stored on Reeya server; persistent disk required"))
+            addView(divider())
+            addView(settingRow("Permissions","Requested when supported features need them"))
+        })
+        return wrap(body)
     }
 
     private fun createProject() {
-        val field = EditText(this).apply { hint = "Project name"; setTextColor(white); setHintTextColor(Color.GRAY) }
-        AlertDialog.Builder(this).setTitle("New project").setView(field)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Create") { _, _ ->
-                val name = field.text.toString().trim()
-                if(name.isNotEmpty()) {
-                    val items = prefs.getStringSet("projects", emptySet())?.toMutableSet() ?: mutableSetOf()
-                    items.add(name)
-                    prefs.edit().putStringSet("projects", items).apply()
-                    showPage("Projects")
-                }
+        val field=EditText(this).apply { hint="Project name"; setTextColor(white); setHintTextColor(Color.GRAY) }
+        AlertDialog.Builder(this).setTitle("New cloud project").setView(field)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Create") { _,_ ->
+                val name=field.text.toString().trim()
+                if(name.isNotEmpty()) worker.execute { try {
+                    serverRequest("POST","/cloud/projects",JSONObject().put("name",name).put("description","").put("content",""))
+                    runOnUiThread { showPage("Projects") }
+                } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Create failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
             }.show()
     }
 
