@@ -18,6 +18,12 @@ jobs:
           pip install -r backend/requirements.txt
           cd backend
           python -c "import main; print('Reeya cloud API imports successfully')"
+      - name: Validate web clients
+        run: |
+          node --check web/app.js
+          node --check web/workspace.js
+          node --check web/realtime.js
+          node --check web/companion.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
