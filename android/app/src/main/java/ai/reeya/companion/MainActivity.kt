@@ -2,6 +2,8 @@ package ai.reeya.companion
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -33,7 +35,7 @@ class MainActivity : Activity() {
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val heartbeatRunnable = object : Runnable { override fun run() { worker.execute { try { serverRequest("POST", "/cloud/devices/heartbeat/" + deviceId) } catch (_: Exception) {} }; heartbeatHandler.postDelayed(this, 30000L) } }
     private val prefs by lazy { getSharedPreferences("reeya_local", MODE_PRIVATE) }
-    private val serverBaseUrl = "https://reeya-ai.onrender.com"
+    private val serverBaseUrl = "https://reeya-ai-1.onrender.com"
     private val deviceId by lazy { prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() } }
     private val profileKey by lazy { prefs.getString("cloud_profile_key", null) ?: (UUID.randomUUID().toString() + UUID.randomUUID().toString()).also { prefs.edit().putString("cloud_profile_key", it).apply() } }
     private val chatHistory = mutableListOf<JSONObject>()
@@ -82,15 +84,24 @@ class MainActivity : Activity() {
         root.addView(pageTitle)
         pageHost = FrameLayout(this)
         root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(buildNavigation())
+        buildNavigation() // Keep selection state for the drawer; navigation now lives in the side menu.
         setContentView(root)
         showPage("Home")
     }
 
     private fun buildHeader(): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val menu = TextView(this).apply {
+            text = "☰"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = rounded(Color.argb(130, 35, 31, 59), 14, Color.argb(150, 164, 116, 255), 1)
+            setOnClickListener { openSideMenu() }
+        }
+        row.addView(menu, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(10) })
         val mark = logoMark()
-        row.addView(mark, LinearLayout.LayoutParams(dp(54), dp(54)))
+        row.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         brand.addView(label("REEYA AI", 17f, white, true))
         brand.addView(label("YOUR PERSONAL AI COMPANION", 9f, muted, false))
@@ -125,6 +136,83 @@ class MainActivity : Activity() {
             }
         }
         return bar
+    }
+
+
+    private fun openSideMenu() {
+        val dialog = Dialog(this)
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(24), dp(16), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(17, 14, 35), Color.rgb(9, 12, 27))
+            ).apply { cornerRadius = dp(22).toFloat(); setStroke(dp(1), Color.argb(150, 151, 112, 255)) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(logoMark(), LinearLayout.LayoutParams(dp(44), dp(44)))
+        val name = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        name.addView(label("REEYA AI", 17f, white, true))
+        name.addView(label("YOUR PERSONAL AI", 9f, muted, false))
+        top.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(TextView(this).apply {
+            text = "×"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(muted)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(38), dp(44)))
+        menu.addView(top)
+        menu.addView(actionButton("＋   New chat") {
+            chatHistory.clear()
+            showPage("Chat")
+            dialog.dismiss()
+        }.apply { setPadding(dp(14), dp(13), dp(14), dp(13)) },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(22); bottomMargin = dp(16) })
+        menu.addView(section("YOUR WORKSPACE"))
+        val scroller = ScrollView(this)
+        val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun addItem(symbol: String, title: String, subtitle: String = "", action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(12), dp(8), dp(12))
+                background = if (currentPage == title) rounded(Color.argb(115, 100, 70, 157), 14, Color.argb(100, 174, 143, 255), 1) else rounded(Color.argb(45, 255, 255, 255), 14, Color.TRANSPARENT, 0)
+                isClickable = true; isFocusable = true
+                setOnClickListener { action(); dialog.dismiss() }
+            }
+            item.addView(label(symbol, 19f, cyan, true), LinearLayout.LayoutParams(dp(34), -2))
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(label(title, 14f, white, true))
+            if (subtitle.isNotBlank()) texts.addView(label(subtitle, 10f, muted, false).apply { setPadding(0, dp(2), 0, 0) })
+            item.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+            items.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        }
+        addItem("✧", "AI Chat", "Talk with Reeya") { selectedMode = "assistant"; showPage("Chat") }
+        addItem("▣", "Projects", "Your work and files") { showPage("Projects") }
+        addItem("◇", "Memory", "What Reeya remembers") { showPage("Memory") }
+        addItem("▦", "Device Hub", "Paired devices and controls") { showPage("Devices") }
+        addItem("◎", "Research", "Explore and investigate") { selectedMode = "research"; showPage("Chat") }
+        addItem("◈", "Vision", "Understand images") { selectedMode = "vision"; showPage("Chat") }
+        addItem("⌘", "Coding", "Build and debug") { selectedMode = "coding"; showPage("Chat") }
+        addItem("✦", "Creator Studio", "Create and develop ideas") { selectedMode = "creator"; showPage("Chat") }
+        addItem("▤", "Multiscreen workspace", "Shared workspace view") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serverBaseUrl + "/web/workspace.html")))
+        }
+        scroller.addView(items)
+        menu.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        menu.addView(View(this).apply { setBackgroundColor(Color.argb(70, 180, 160, 220)) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(12) })
+        addItem("⚙", "Settings", "Profile and connection") { showPage("Settings") }
+        menu.addView(label("CLOUD SERVER", 9f, muted, true).apply { setPadding(dp(4), dp(16), 0, dp(4)) })
+        menu.addView(label("●  reeya-ai-1.onrender.com", 10f, Color.rgb(135, 225, 177), false).apply { setPadding(dp(4), dp(4), 0, 0) })
+        dialog.setContentView(menu)
+        dialog.setCancelable(true)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(dp(310), -1)
+            setGravity(Gravity.START)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            attributes = attributes.apply { dimAmount = 0.58f }
+        }
     }
 
     private fun navLabel(name: String) = when (name) {
