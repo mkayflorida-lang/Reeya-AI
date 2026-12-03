@@ -52,6 +52,9 @@ def db():
     CREATE TABLE IF NOT EXISTS tasks(
       id TEXT PRIMARY KEY, profile TEXT NOT NULL, target_device TEXT, title TEXT NOT NULL,
       instruction TEXT NOT NULL, status TEXT NOT NULL, result TEXT, created REAL NOT NULL, updated REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS chat_messages(
+      id TEXT PRIMARY KEY, profile TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS chat_profile_time ON chat_messages(profile, created DESC);
     """)
     return con
 
@@ -236,8 +239,11 @@ async def chat(body: ChatBody, x_reeya_profile: Optional[str] = Header(default=N
             row = con.execute("SELECT name,content FROM projects WHERE id=? AND profile=?",(body.project_id,p)).fetchone()
             if row: project = dict(row)
         context = [{"role":"system","content":system_prompt(memories,project,body.mode)}]
-        for item in body.conversation[-30:]:
-            if isinstance(item,dict) and item.get("role") in ("user","assistant") and isinstance(item.get("content"),str):
+        # Server-side history survives app restarts and device changes.
+        previous = con.execute(
+          "SELECT role,content FROM chat_messages WHERE profile=? ORDER BY created DESC LIMIT 30",(p,)).fetchall()
+        for item in reversed(previous):
+            if item["role"] in ("user","assistant"):
                 context.append({"role":item["role"],"content":item["content"][:20000]})
         user_content = body.message
         if body.image_data_url:
@@ -245,9 +251,29 @@ async def chat(body: ChatBody, x_reeya_profile: Optional[str] = Header(default=N
               {"type":"image_url","image_url":{"url":body.image_data_url}}]
         context.append({"role":"user","content":user_content})
         answer = await call_model(context)
+        now=time.time()
+        con.execute("INSERT INTO chat_messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,p,"user",body.message,now))
+        con.execute("INSERT INTO chat_messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,p,"assistant",answer,now+0.000001))
+        con.commit()
         return {"reply":answer,"model":AI_MODEL,"mode":body.mode}
     finally:
         con.close()
+
+@router.get("/chat/history")
+def chat_history(x_reeya_profile: Optional[str] = Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try:
+        rows=con.execute("SELECT role,content,created FROM chat_messages WHERE profile=? ORDER BY created DESC LIMIT 100",(p,)).fetchall()
+        return {"messages":[dict(r) for r in reversed(rows)]}
+    finally: con.close()
+
+@router.delete("/chat/history")
+def clear_chat_history(x_reeya_profile: Optional[str] = Header(default=None)):
+    p=profile(x_reeya_profile); con=db()
+    try:
+        cur=con.execute("DELETE FROM chat_messages WHERE profile=?",(p,)); con.commit()
+        return {"ok":True,"deleted":cur.rowcount}
+    finally: con.close()
 
 @router.get("/memory")
 def list_memory(x_reeya_profile: Optional[str] = Header(default=None)):
