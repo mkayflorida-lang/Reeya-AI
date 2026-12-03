@@ -10,6 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate cloud backend
+        run: |
+          pip install -r backend/requirements.txt
+          cd backend
+          python -c "import main; print('Reeya cloud API imports successfully')"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
