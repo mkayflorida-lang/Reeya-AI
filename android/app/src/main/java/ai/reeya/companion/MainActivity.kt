@@ -332,7 +332,7 @@ class MainActivity : Activity() {
 
     private fun devicesPage(): View {
         val body = pageScroll()
-        body.addView(hero("ONE CONNECTED DEVICE", "This phone is Reeya's primary device. Other devices can join your workspace when pairing is implemented."))
+        body.addView(hero("REEYA DEVICE NETWORK", "Register this device and pair additional Reeya clients using your private profile key."))
         body.addView(section("THIS DEVICE"))
         val local = card()
         local.addView(label("●  This Android phone", 16f, white, true))
@@ -346,7 +346,7 @@ class MainActivity : Activity() {
         body.addView(section("MULTI-DEVICE WORKSPACE"))
         val coming = card()
         coming.addView(label("Reeya online coordination", 15f, white, true))
-        coming.addView(label("Server: " + serverBaseUrl + "\nRegister this phone and check the live device pool. Local AI chat remains on this phone.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
+        coming.addView(label("Server: " + serverBaseUrl + "\nReeya AI runs on the cloud server. This phone provides the holographic interface, voice and approved device controls.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
         coming.addView(actionButton("Connect this device to Reeya server") { connectToReeyaServer() })
         coming.addView(actionButton("Refresh connected devices") { refreshReeyaPool() })
         body.addView(coming)
