@@ -20,6 +20,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.content.Intent
 import android.net.Uri
+import android.util.Base64
 import java.util.Locale
 import org.json.JSONObject
 
@@ -34,6 +35,8 @@ class MainActivity : Activity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var voiceReady = false
     private var pendingUploadProjectId: String? = null
+    private var pendingImageDataUrl: String? = null
+    private var selectedMode: String = "assistant"
     private lateinit var pageHost: FrameLayout
     private lateinit var pageTitle: TextView
     private lateinit var navButtons: List<TextView>
@@ -312,6 +315,16 @@ class MainActivity : Activity() {
         sendButton = Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } }
         composer.addView(sendButton)
         outer.addView(composer)
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf("Chat" to "assistant", "Research" to "research", "Code" to "coding", "Creator" to "creator", "Plan" to "planner", "Vision" to "vision").forEach { pair ->
+            modes.addView(TextView(this).apply {
+                text = pair.first; textSize = 10f
+                setTextColor(if(selectedMode == pair.second) cyan else muted)
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                setOnClickListener { selectedMode = pair.second; showPage("Chat") }
+            })
+        }
+        outer.addView(modes)
         outer.addView(label("SERVER-POWERED AI  ·  VOICE ENABLED", 9f, cyan, true))
         return outer
     }
@@ -689,6 +702,7 @@ class MainActivity : Activity() {
             } ?: "upload.bin"
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read file")
             if (bytes.size > 25 * 1024 * 1024) error("Files are limited to 25 MB")
+            if (mime.startsWith("image/")) pendingImageDataUrl = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
             val boundary = "ReeyaBoundary" + UUID.randomUUID().toString().replace("-", "")
             val suffix = pendingUploadProjectId?.let { "?project_id=$it" } ?: ""
             val connection = (URL(serverBaseUrl + "/cloud/files" + suffix).openConnection() as HttpURLConnection).apply {
@@ -730,7 +744,9 @@ class MainActivity : Activity() {
             try {
                 val history = org.json.JSONArray()
                 chatHistory.takeLast(24).forEach { history.put(it) }
-                val payload = JSONObject().put("message", prompt).put("conversation", history).put("mode", "assistant")
+                val payload = JSONObject().put("message", prompt).put("conversation", history).put("mode", selectedMode)
+                pendingImageDataUrl?.let { payload.put("image_data_url", it) }
+                pendingImageDataUrl = null
                 val response = serverRequest("POST", "/cloud/chat", payload)
                 val answer = response.optString("reply", "I couldn't create a response.")
                 chatHistory.add(JSONObject().put("role","user").put("content",prompt))
