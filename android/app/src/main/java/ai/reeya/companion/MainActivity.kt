@@ -351,6 +351,9 @@ class MainActivity : Activity() {
         coming.addView(label("Server: " + serverBaseUrl + "\nReeya AI runs on the cloud server. This phone provides the holographic interface, voice and approved device controls.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
         coming.addView(actionButton("Connect this device to Reeya server") { connectToReeyaServer() })
         coming.addView(actionButton("Refresh connected devices") { refreshReeyaPool() })
+        coming.addView(actionButton("Open multiscreen workspace") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serverBaseUrl + "/web/workspace.html")))
+        })
         body.addView(coming)
         body.addView(section("THIS PHONE · APPROVED CONTROLS"))
         val controls=card()
