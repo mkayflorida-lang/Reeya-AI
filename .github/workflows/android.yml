@@ -29,12 +29,19 @@ jobs:
           assert len(client.get("/cloud/memory", headers=headers).json()["memories"]) == 1
           project = client.post("/cloud/projects", headers=headers, json={"name":"CI project"})
           assert project.status_code == 200, project.text
+          project_id = project.json()["project"]["id"]
+          uploaded = client.post("/cloud/files?project_id=" + project_id, headers=headers, files={"file":("ci.txt", b"file smoke test", "text/plain")})
+          assert uploaded.status_code == 200, uploaded.text
+          assert len(client.get("/cloud/files?project_id=" + project_id, headers=headers).json()["files"]) == 1
           device = client.post("/cloud/devices/register", headers=headers, json={"device_id":"ci-device-01","name":"CI device"})
           assert device.status_code == 200, device.text
           task = client.post("/cloud/tasks", headers=headers, json={"title":"CI task","instruction":"Check task queue"})
           assert task.status_code == 200, task.text
           assert client.get("/cloud/tasks/next/ci-device-01", headers=headers).json()["tasks"]
           assert client.get("/web/workspace.html").status_code == 200
+          with client.websocket_connect("/realtime/main/ci-device-01") as socket:
+              socket.send_json({"type":"auth","profile_key":profile})
+              assert socket.receive_json()["type"] == "hello"
           print("Reeya cloud API smoke tests passed")
           PY
       - name: Validate web clients
