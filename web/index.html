@@ -1,4 +1,52 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090914"><title>Reeya AI</title><link rel="stylesheet" href="styles.css"></head>
-<body><main class="shell"><aside class="sidebar"><div class="brand"><div class="orb">R</div><div><strong>Reeya</strong><small>PERSONAL AI</small></div></div><button id="newChat" class="new-chat">＋ New conversation</button><div class="side-label">YOUR SPACE</div><p class="muted">Chats are saved in this browser.</p><div class="side-bottom"><span class="status-dot"></span><span id="connection">Checking AI connection…</span></div></aside>
-<section class="workspace"><header><div><span class="eyebrow">YOUR AI COMPANION</span><h1>What can I help with?</h1></div><div><a href="workspace.html" class="icon-button" style="text-decoration:none">▦ Multiscreen workspace</a> <button id="settingsToggle" class="icon-button">⚙</button></div></header><section id="settings" class="settings hidden"><label>Reeya Cloud address<input id="apiUrl" value="" placeholder="Uses this server"></label><label>Private profile key<input id="profileKey" type="password" autocomplete="off" placeholder="Pair with the key from Reeya Settings"></label><button id="saveSettings" class="secondary">Save connection</button><p class="muted">Connect to your own backend on this device or a trusted computer.</p></section><div id="welcome" class="welcome"><div class="welcome-orb">✦</div><h2>I'm Reeya.</h2><p>Your assistant, built around your choices and your privacy.</p><div class="suggestions"><button>Help me plan my day</button><button>Explain something simply</button><button>Brainstorm a new idea</button></div></div><div id="messages" class="messages" aria-live="polite"></div><form id="chatForm" class="composer"><textarea id="prompt" rows="1" placeholder="Message Reeya…" required></textarea><button id="send" type="submit">↑</button></form><p class="footnote">Reeya can make mistakes. Review important decisions.</p></section></main><script src="app.js"></script></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090914">
+<title>Reeya AI</title><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="drawerShade" class="drawer-shade"></div>
+<main class="shell">
+<aside id="sidebar" class="sidebar">
+  <div class="brand"><div class="orb">R</div><div><strong>Reeya</strong><small>PERSONAL AI</small></div><button id="closeMenu" class="close-menu" aria-label="Close menu">×</button></div>
+  <button id="newChat" class="new-chat"><span>＋</span> New chat</button>
+  <div class="side-label">WORKSPACE</div>
+  <nav class="nav-list" aria-label="Main navigation">
+    <button class="nav-item active" data-mode="assistant"><span>✧</span> AI Chat</button>
+    <a class="nav-item" href="workspace.html"><span>▦</span> Multiscreen workspace</a>
+    <button class="nav-item" data-mode="research"><span>◎</span> Research</button>
+    <button class="nav-item" data-mode="vision"><span>◈</span> Vision</button>
+    <button class="nav-item" data-mode="coding"><span>⌘</span> Coding</button>
+    <button class="nav-item" data-mode="creator"><span>✦</span> Creator Studio</button>
+  </nav>
+  <div class="side-label">YOUR SPACE</div>
+  <p class="muted side-note">Your conversations are saved to your Reeya profile.</p>
+  <div class="side-footer">
+    <a class="nav-item" href="workspace.html"><span>▣</span> Projects & files</a>
+    <button id="settingsToggle" class="nav-item"><span>⚙</span> Settings</button>
+    <div class="connection"><span class="status-dot"></span><span id="connection">Checking Reeya Cloud…</span></div>
+  </div>
+</aside>
+<section class="workspace">
+  <header>
+    <div class="heading-group"><button id="openMenu" class="icon-button menu-toggle" aria-label="Open menu">☰</button><div><span class="eyebrow">YOUR AI COMPANION</span><h1>What can I help with?</h1></div></div>
+    <a href="workspace.html" class="icon-button workspace-link">▦ Workspace</a>
+  </header>
+  <section id="settings" class="settings hidden">
+    <label>Reeya Cloud address<input id="apiUrl" value="https://reeya-ai-1.onrender.com" placeholder="Reeya server"></label>
+    <label>Private profile key<input id="profileKey" type="password" autocomplete="off" placeholder="Your Reeya profile key"></label>
+    <button id="saveSettings" class="secondary">Save connection</button>
+    <p class="muted">Your AI requests are sent to your connected Reeya cloud server.</p>
+  </section>
+  <div id="welcome" class="welcome">
+    <div class="welcome-orb">R</div><span class="eyebrow">READY WHEN YOU ARE</span>
+    <h2>I'm Reeya.</h2><p>Your AI, your workspace, your world.</p>
+    <div class="suggestions"><button>Help me plan my day</button><button>Explain something simply</button><button>Brainstorm a new idea</button></div>
+  </div>
+  <div id="messages" class="messages" aria-live="polite"></div>
+  <form id="chatForm" class="composer"><button type="button" id="attachButton" class="attach" aria-label="Attach a file">＋</button><textarea id="prompt" rows="1" placeholder="Message Reeya…" required></textarea><button id="send" class="send" type="submit" aria-label="Send message">↑</button></form>
+  <p class="footnote">Reeya can make mistakes. Review important decisions.</p>
+</section>
+</main>
+<script src="app.js"></script>
+</body></html>
