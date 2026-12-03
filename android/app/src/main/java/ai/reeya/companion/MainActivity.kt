@@ -337,27 +337,25 @@ class MainActivity : Activity() {
     }
 
     private fun connectToReeyaServer() {
-        Toast.makeText(this, "Connecting to Reeya server…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Connecting this device to Reeya Cloud…", Toast.LENGTH_SHORT).show()
         worker.execute {
             try {
-                val health = serverRequest("GET", "/health")
+                serverRequest("GET", "/health")
                 val payload = JSONObject()
                     .put("device_id", deviceId)
                     .put("name", android.os.Build.MODEL.ifBlank { "Android device" })
                     .put("device_type", "android")
-                    .put("capabilities", org.json.JSONArray(listOf("local-ai", "chat", "workspace")))
+                    .put("capabilities", org.json.JSONArray(listOf("chat", "voice", "files", "projects", "screen")))
                     .put("display_mode", "workspace")
                     .put("cpu_cores", Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
-                    .put("max_concurrent_tasks", 1)
-                    .put("allow_heavy_tasks", false)
-                serverRequest("POST", "/workspace/register", payload)
-                val pool = serverRequest("GET", "/workspace/pool")
-                runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya connected")
-                    .setMessage("Server is healthy. Devices online: " + pool.optInt("online_devices", 0) + ". This phone is registered.")
+                serverRequest("POST", "/cloud/devices/register", payload)
+                val list = serverRequest("GET", "/cloud/devices")
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Connected to Reeya Cloud")
+                    .setMessage("This device is registered. Devices online: " + list.optInt("online_devices", 0) + ".")
                     .setPositiveButton("OK", null).show() }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Connection failed")
-                    .setMessage(e.message ?: "Could not reach Reeya server. Try again shortly.")
+                    .setMessage(e.message ?: "Could not reach Reeya server.")
                     .setPositiveButton("OK", null).show() }
             }
         }
@@ -366,14 +364,14 @@ class MainActivity : Activity() {
     private fun refreshReeyaPool() {
         worker.execute {
             try {
-                val pool = serverRequest("GET", "/workspace/pool")
-                val devices = pool.optJSONArray("devices") ?: org.json.JSONArray()
+                val response = serverRequest("GET", "/cloud/devices")
+                val devices = response.optJSONArray("devices") ?: org.json.JSONArray()
                 val lines = (0 until devices.length()).map { i ->
                     val d = devices.getJSONObject(i)
                     d.optString("name", "Device") + " — " + if (d.optBoolean("online")) "online" else "offline"
                 }
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya device network")
-                    .setMessage(if (lines.isEmpty()) "No devices registered yet." else lines.joinToString("\n"))
+                    .setMessage(if (lines.isEmpty()) "No paired devices yet. Register this device and use your profile pairing key on other Reeya clients." else lines.joinToString("\n"))
                     .setPositiveButton("OK", null).show() }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this, "Server unavailable: " + e.message, Toast.LENGTH_LONG).show() }
