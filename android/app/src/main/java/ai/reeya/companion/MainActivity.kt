@@ -19,6 +19,7 @@ import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.content.Intent
+import android.net.Uri
 import java.util.Locale
 import org.json.JSONObject
 
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var voiceReady = false
+    private var pendingUploadProjectId: String? = null
     private lateinit var pageHost: FrameLayout
     private lateinit var pageTitle: TextView
     private lateinit var navButtons: List<TextView>
@@ -305,6 +307,7 @@ class MainActivity : Activity() {
             background = rounded(panel, 16, Color.argb(105, 111, 201, 239), 1)
         }
         composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(Button(this).apply { text = "＋"; isAllCaps = false; setOnClickListener { chooseFile(null) } })
         composer.addView(Button(this).apply { text = "🎙"; isAllCaps = false; setOnClickListener { startVoiceInput() } })
         sendButton = Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } }
         composer.addView(sendButton)
@@ -435,6 +438,7 @@ class MainActivity : Activity() {
         val body=pageScroll(); body.addView(hero(name,"Project notes and working content"))
         val editor=EditText(this).apply { setText(content); minLines=8; setTextColor(white); setHintTextColor(Color.GRAY); hint="Add project notes…"; setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(panel,15,Color.argb(100,165,132,255),1) }
         body.addView(editor)
+        body.addView(actionButton("Attach file to this project") { chooseFile(id) })
         body.addView(actionButton("Save to cloud") {
             val payload=JSONObject().put("name",name).put("description","").put("content",editor.text.toString())
             worker.execute { try { serverRequest("PUT","/cloud/projects/$id",payload); runOnUiThread { Toast.makeText(this,"Project saved",Toast.LENGTH_SHORT).show() } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() } } }
@@ -658,6 +662,63 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun chooseFile(projectId: String?) {
+        pendingUploadProjectId = projectId
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, 402)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 402 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            worker.execute { uploadSelectedFile(uri) }
+        }
+    }
+
+    private fun uploadSelectedFile(uri: Uri) {
+        try {
+            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+            val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            } ?: "upload.bin"
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read file")
+            if (bytes.size > 25 * 1024 * 1024) error("Files are limited to 25 MB")
+            val boundary = "ReeyaBoundary" + UUID.randomUUID().toString().replace("-", "")
+            val suffix = pendingUploadProjectId?.let { "?project_id=$it" } ?: ""
+            val connection = (URL(serverBaseUrl + "/cloud/files" + suffix).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 20000
+                readTimeout = 60000
+                setRequestProperty("X-Reeya-Profile", profileKey)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            }
+            connection.outputStream.use { output ->
+                output.write("--$boundary\r\n".toByteArray())
+                output.write("Content-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n".toByteArray())
+                output.write("Content-Type: $mime\r\n\r\n".toByteArray())
+                output.write(bytes)
+                output.write("\r\n--$boundary--\r\n".toByteArray())
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            connection.disconnect()
+            if (code !in 200..299) error("Upload HTTP $code: $response")
+            runOnUiThread {
+                Toast.makeText(this, "Uploaded $name to Reeya Cloud", Toast.LENGTH_LONG).show()
+                if (mime.startsWith("image/")) messageInput?.setText("Please analyse the image I just attached.")
+            }
+        } catch (e: Exception) {
+            runOnUiThread { Toast.makeText(this, "File upload failed: \${e.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
 
     private fun sendMessage() {
         val prompt = messageInput?.text?.toString()?.trim().orEmpty()
