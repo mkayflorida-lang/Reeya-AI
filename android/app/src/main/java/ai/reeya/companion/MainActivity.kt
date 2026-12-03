@@ -501,6 +501,29 @@ class MainActivity : Activity() {
             addView(divider())
             addView(settingRow("Spoken replies","Selects a female-labelled English voice when available"))
         })
+        body.addView(section("DEVICE PAIRING"))
+        body.addView(card().apply {
+            addView(label("Share this profile key with another Reeya client to join the same private workspace.",12f,muted,false))
+            addView(actionButton("Show / copy pairing key") {
+                val key=profileKey
+                val clip=android.content.ClipData.newPlainText("Reeya pairing key",key)
+                (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+                AlertDialog.Builder(this@MainActivity).setTitle("Reeya pairing key")
+                    .setMessage(key+"\\n\\nCopied to clipboard. Treat this key like a password.")
+                    .setPositiveButton("OK",null).show()
+            })
+            addView(actionButton("Use an existing pairing key") {
+                val input=EditText(this@MainActivity).apply { hint="Paste pairing key"; setTextColor(white); setHintTextColor(Color.GRAY) }
+                AlertDialog.Builder(this@MainActivity).setTitle("Join an existing Reeya profile").setView(input)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Save") { _,_ ->
+                        val value=input.text.toString().trim()
+                        if(value.length>=32) {
+                            prefs.edit().putString("cloud_profile_key",value).apply()
+                            Toast.makeText(this@MainActivity,"Pairing key saved. Restart Reeya to apply it.",Toast.LENGTH_LONG).show()
+                        } else Toast.makeText(this@MainActivity,"Pairing key must be at least 32 characters.",Toast.LENGTH_LONG).show()
+                    }.show()
+            })
+        })
         body.addView(section("PRIVACY"))
         body.addView(card().apply {
             addView(settingRow("AI processing","Server-powered through your configured AI provider"))
