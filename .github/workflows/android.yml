@@ -1,7 +1,7 @@
 name: Android debug build
 on:
   push:
-    branches: [main]
+    branches: [main, server-powered-rebuild]
   workflow_dispatch:
 permissions:
   contents: read
