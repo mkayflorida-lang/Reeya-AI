@@ -303,6 +303,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(chatView)
         outer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        loadChatHistory()
         val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         messageInput = EditText(this).apply {
             hint = "Talk to Reeya…"; textSize = 13f; setTextColor(white); setHintTextColor(Color.GRAY)
@@ -452,6 +453,7 @@ class MainActivity : Activity() {
         val editor=EditText(this).apply { setText(content); minLines=8; setTextColor(white); setHintTextColor(Color.GRAY); hint="Add project notes…"; setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(panel,15,Color.argb(100,165,132,255),1) }
         body.addView(editor)
         body.addView(actionButton("Attach file to this project") { chooseFile(id) })
+        body.addView(actionButton("View project files") { showProjectFiles(id) })
         body.addView(actionButton("Save to cloud") {
             val payload=JSONObject().put("name",name).put("description","").put("content",editor.text.toString())
             worker.execute { try { serverRequest("PUT","/cloud/projects/$id",payload); runOnUiThread { Toast.makeText(this,"Project saved",Toast.LENGTH_SHORT).show() } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() } } }
@@ -675,6 +677,59 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun loadChatHistory() {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/chat/history").optJSONArray("messages") ?: org.json.JSONArray()
+                val lines=StringBuilder("REEYA\\nYour conversation continues here.")
+                chatHistory.clear()
+                for(i in 0 until arr.length()) {
+                    val item=arr.getJSONObject(i)
+                    val role=item.optString("role")
+                    val content=item.optString("content")
+                    chatHistory.add(JSONObject().put("role",role).put("content",content))
+                    lines.append("\\n\\n").append(if(role=="user") "YOU: " else "REEYA: ").append(content)
+                }
+                runOnUiThread { if(currentPage=="Chat") chatView?.text=lines.toString() }
+            } catch(_:Exception) { }
+        }
+    }
+
+    private fun showProjectFiles(projectId:String) {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/files?project_id=$projectId").optJSONArray("files") ?: org.json.JSONArray()
+                runOnUiThread {
+                    val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(12),dp(18),dp(12)) }
+                    list.addView(label("PROJECT FILES",12f,cyan,true))
+                    if(arr.length()==0) list.addView(label("No files attached to this project yet.",13f,muted,false))
+                    for(i in 0 until arr.length()) {
+                        val file=arr.getJSONObject(i)
+                        val id=file.optString("id"); val filename=file.optString("filename")
+                        list.addView(label(filename,14f,white,true))
+                        list.addView(label((file.optLong("size")/1024).toString()+" KB",10f,muted,false))
+                        list.addView(actionButton("Download file") { downloadCloudFile(id,filename) })
+                    }
+                    AlertDialog.Builder(this).setTitle("Project files").setView(list)
+                        .setPositiveButton("Close",null).show()
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Files unavailable: ${e.message}",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun downloadCloudFile(fileId:String,filename:String) {
+        try {
+            val request=android.app.DownloadManager.Request(Uri.parse(serverBaseUrl+"/cloud/files/"+fileId+"/download"))
+                .setTitle(filename).setDescription("Downloading from Reeya Cloud")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,filename)
+                .addRequestHeader("X-Reeya-Profile",profileKey)
+            val manager=getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this,"Download started. Check Downloads.",Toast.LENGTH_LONG).show()
+        } catch(e:Exception) { Toast.makeText(this,"Download failed: ${e.message}",Toast.LENGTH_LONG).show() }
+    }
 
     private fun chooseFile(projectId: String?) {
         pendingUploadProjectId = projectId
