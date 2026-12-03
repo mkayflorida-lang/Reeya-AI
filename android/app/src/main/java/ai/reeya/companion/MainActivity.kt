@@ -368,13 +368,8 @@ class MainActivity : Activity() {
         })
         controls.addView(actionButton("Notification access settings") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
         controls.addView(actionButton("Open camera") { startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) })
-        controls.addView(actionButton("Request contacts and calendar access") {
-            val needed=mutableListOf<String>()
-            if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) needed.add(android.Manifest.permission.READ_CONTACTS)
-            if(checkSelfPermission(android.Manifest.permission.READ_CALENDAR)!=android.content.pm.PackageManager.PERMISSION_GRANTED) needed.add(android.Manifest.permission.READ_CALENDAR)
-            if(needed.isNotEmpty()) requestPermissions(needed.toTypedArray(),403)
-            else Toast.makeText(this,"Contacts and calendar permissions are already granted.",Toast.LENGTH_SHORT).show()
-        })
+        controls.addView(actionButton("View contacts (permission required)") { showContacts() })
+        controls.addView(actionButton("View upcoming calendar (permission required)") { showCalendarEvents() })
         controls.addView(actionButton("Power and system-control limits") {
             AlertDialog.Builder(this).setTitle("Android system controls")
                 .setMessage("Reeya can open supported settings and apps with your approval. Android does not let an ordinary app silently power off, restart, or turn on a fully powered-off phone.")
@@ -382,6 +377,50 @@ class MainActivity : Activity() {
         })
         body.addView(controls)
         return wrap(body)
+    }
+
+    private fun showContacts() {
+        if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS),404); return
+        }
+        try {
+            val rows=mutableListOf<String>()
+            contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null,null,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" ASC")?.use { cursor ->
+                val nameCol=cursor.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberCol=cursor.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while(cursor.moveToNext() && rows.size<100) rows.add(cursor.getString(nameCol).orEmpty()+" · "+cursor.getString(numberCol).orEmpty())
+            }
+            AlertDialog.Builder(this).setTitle("Contacts")
+                .setMessage(if(rows.isEmpty()) "No contacts found." else rows.joinToString("\\n"))
+                .setPositiveButton("Close",null).show()
+        } catch(e:Exception) { Toast.makeText(this,"Could not read contacts: ${e.message}",Toast.LENGTH_LONG).show() }
+    }
+
+    private fun showCalendarEvents() {
+        if(checkSelfPermission(android.Manifest.permission.READ_CALENDAR)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR),405); return
+        }
+        try {
+            val begin=System.currentTimeMillis()
+            val finish=begin+7L*24*60*60*1000
+            val uri=android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+                .appendPath(begin.toString()).appendPath(finish.toString()).build()
+            val rows=mutableListOf<String>()
+            contentResolver.query(uri,arrayOf(android.provider.CalendarContract.Instances.TITLE,android.provider.CalendarContract.Instances.BEGIN),
+                null,null,android.provider.CalendarContract.Instances.BEGIN+" ASC")?.use { cursor ->
+                val titleCol=cursor.getColumnIndex(android.provider.CalendarContract.Instances.TITLE)
+                val beginCol=cursor.getColumnIndex(android.provider.CalendarContract.Instances.BEGIN)
+                while(cursor.moveToNext() && rows.size<50) {
+                    val whenText=java.text.DateFormat.getDateTimeInstance().format(java.util.Date(cursor.getLong(beginCol)))
+                    rows.add(whenText+" · "+cursor.getString(titleCol).orEmpty())
+                }
+            }
+            AlertDialog.Builder(this).setTitle("Upcoming calendar events")
+                .setMessage(if(rows.isEmpty()) "No events found in the next 7 days." else rows.joinToString("\\n"))
+                .setPositiveButton("Close",null).show()
+        } catch(e:Exception) { Toast.makeText(this,"Could not read calendar: ${e.message}",Toast.LENGTH_LONG).show() }
     }
 
     private fun showInstalledApps() {
