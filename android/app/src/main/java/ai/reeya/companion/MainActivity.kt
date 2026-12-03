@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +30,8 @@ import org.json.JSONObject
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val heartbeatRunnable = object : Runnable { override fun run() { worker.execute { try { serverRequest("POST", "/cloud/devices/heartbeat/" + deviceId) } catch (_: Exception) {} }; heartbeatHandler.postDelayed(this, 30000L) } }
     private val prefs by lazy { getSharedPreferences("reeya_local", MODE_PRIVATE) }
     private val serverBaseUrl = "https://reeya-ai.onrender.com"
     private val deviceId by lazy { prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() } }
@@ -896,7 +900,19 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        heartbeatHandler.post(heartbeatRunnable)
+    }
+
+    override fun onPause() {
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
         try { speechRecognizer?.destroy() } catch(_: Exception) {}
         try { tts?.stop(); tts?.shutdown() } catch(_: Exception) {}
         worker.shutdown()
