@@ -1,8 +1,10 @@
 """Reeya server entry point. AI inference is routed to the configured cloud provider."""
 import os
+from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from workspace import router as workspace_router
 from assistant import router as assistant_router
@@ -56,3 +58,7 @@ async def chat(body: ChatRequest, x_reeya_profile: str | None = Header(default=N
     last = user_messages[-1]["content"]
     history = [item for item in messages[:-1] if item["role"] in ("user", "assistant")]
     return await cloud_chat(ChatBody(message=last, conversation=history), x_reeya_profile)
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+if WEB_DIR.exists():
+    app.mount("/web", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
