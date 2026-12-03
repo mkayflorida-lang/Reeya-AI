@@ -1,7 +1,7 @@
 """WebSocket relay for shared workspace state and WebRTC signaling. Video stays peer-to-peer."""
-import json
+import json, hashlib
 from collections import defaultdict
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
 router=APIRouter(tags=["realtime"])
 ROOMS=defaultdict(dict)
 SHARED_WINDOWS=defaultdict(dict)
@@ -12,14 +12,15 @@ async def broadcast(room,sender,message):
             try: await socket.send_text(payload)
             except Exception: ROOMS[room].pop(peer_id,None)
 @router.websocket("/realtime/{room}/{device_id}")
-async def realtime_socket(websocket:WebSocket,room:str,device_id:str):
-    if len(room)>80 or len(device_id)>100:
+async def realtime_socket(websocket:WebSocket,room:str,device_id:str,profile_key:str=Query(default="")):
+    if len(room)>80 or len(device_id)>100 or len(profile_key)<32 or len(profile_key)>200:
         await websocket.close(code=1008); return
+    scoped_room=hashlib.sha256(profile_key.encode("utf-8")).hexdigest()+":"+room
     await websocket.accept()
-    peers=ROOMS[room]; existing=list(peers.keys()); peers[device_id]=websocket
+    peers=ROOMS[scoped_room]; existing=list(peers.keys()); peers[device_id]=websocket
     try:
-        await websocket.send_text(json.dumps({"type":"hello","peers":existing,"windows":list(SHARED_WINDOWS[room].values())}))
-        await broadcast(room,device_id,{"type":"peer_joined","device_id":device_id})
+        await websocket.send_text(json.dumps({"type":"hello","peers":existing,"windows":list(SHARED_WINDOWS[scoped_room].values())}))
+        await broadcast(scoped_room,device_id,{"type":"peer_joined","device_id":device_id})
         while True:
             raw=await websocket.receive_text()
             if len(raw)>2_000_000: continue
@@ -29,8 +30,8 @@ async def realtime_socket(websocket:WebSocket,room:str,device_id:str):
             if kind=="window_upsert":
                 window=message.get("window")
                 if isinstance(window,dict) and isinstance(window.get("id"),str):
-                    SHARED_WINDOWS[room][window["id"]]=window
-                    await broadcast(room,device_id,{"type":kind,"window":window})
+                    SHARED_WINDOWS[scoped_room][window["id"]]=window
+                    await broadcast(scoped_room,device_id,{"type":kind,"window":window})
             elif kind=="window_remove":
                 wid=message.get("id")
                 if isinstance(wid,str):
@@ -45,4 +46,4 @@ async def realtime_socket(websocket:WebSocket,room:str,device_id:str):
     except WebSocketDisconnect: pass
     finally:
         if peers.get(device_id) is websocket: peers.pop(device_id,None)
-        await broadcast(room,device_id,{"type":"peer_left","device_id":device_id})
+        await broadcast(scoped_room,device_id,{"type":"peer_left","device_id":device_id})
