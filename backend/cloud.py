@@ -14,9 +14,9 @@ router = APIRouter(prefix="/cloud", tags=["Reeya Cloud"])
 DATA_DIR = Path(os.getenv("REEYA_DATA_DIR", str(Path(__file__).resolve().parent / "data")))
 DB_PATH = DATA_DIR / "reeya_cloud.sqlite3"
 UPLOAD_DIR = DATA_DIR / "uploads"
-AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+AI_BASE_URL = os.getenv("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
 AI_API_KEY = os.getenv("AI_API_KEY", "")
-AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini")
+AI_MODEL = os.getenv("AI_MODEL", "gemini-3.8-flash")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 
 def profile_id(key: Optional[str]) -> str:
