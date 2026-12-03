@@ -88,4 +88,4 @@ All device access must remain permission-based. Sensitive actions should require
 
 ## Android build
 
-GitHub Actions builds the Android debug APK from the `server-powered-rebuild` branch and uploads the `Reeya-AI-android-debug-apk` artifact. Android is the first client; other native clients are future work.
+GitHub Actions builds the Android debug APK from the `main` branch and uploads the `Reeya-AI-android-debug-apk` artifact. Android is the first client; other native clients are future work.
