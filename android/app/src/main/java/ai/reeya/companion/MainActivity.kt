@@ -564,7 +564,7 @@ class MainActivity : Activity() {
                 val clip=android.content.ClipData.newPlainText("Reeya pairing key",key)
                 (this@MainActivity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
                 AlertDialog.Builder(this@MainActivity).setTitle("Reeya pairing key")
-                    .setMessage(key+"\\n\\nCopied to clipboard. Treat this key like a password.")
+                    .setMessage(key+"\n\nCopied to clipboard. Treat this key like a password.")
                     .setPositiveButton("OK",null).show()
             })
             addView(actionButton("Use an existing pairing key") {
@@ -601,13 +601,6 @@ class MainActivity : Activity() {
                     runOnUiThread { showPage("Projects") }
                 } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Create failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
             }.show()
-    }
-
-    private fun deleteProject(name: String) {
-        val items = prefs.getStringSet("projects", emptySet())?.toMutableSet() ?: mutableSetOf()
-        items.remove(name)
-        prefs.edit().putStringSet("projects", items).apply()
-        showPage("Projects")
     }
 
     private fun pageScroll(): LinearLayout = LinearLayout(this).apply {
@@ -816,6 +809,7 @@ class MainActivity : Activity() {
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             connection.disconnect()
             if (code !in 200..299) error("Upload HTTP $code: $response")
+            pendingUploadProjectId = null
             runOnUiThread {
                 Toast.makeText(this, "Uploaded $name to Reeya Cloud", Toast.LENGTH_LONG).show()
                 if (mime.startsWith("image/")) messageInput?.setText("Please analyse the image I just attached.")
