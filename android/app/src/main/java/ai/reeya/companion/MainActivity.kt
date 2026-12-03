@@ -437,7 +437,7 @@ class MainActivity : Activity() {
 
     private fun serverRequest(method: String, path: String, body: JSONObject? = null): JSONObject {
         val connection = (URL(serverBaseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method; connectTimeout = 15000; readTimeout = 20000
+            requestMethod = method; connectTimeout = 15000; readTimeout = 180000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-Reeya-Profile", profileKey)
             if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
