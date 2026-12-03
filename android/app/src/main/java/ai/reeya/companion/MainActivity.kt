@@ -6,34 +6,47 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.StatFs
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
-import com.google.ai.edge.litertlm.*
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.UUID
+import android.speech.SpeechRecognizer
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.provider.MediaStore
+import android.util.Base64
+import java.util.Locale
 import org.json.JSONObject
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val heartbeatRunnable = object : Runnable { override fun run() { worker.execute { try { serverRequest("POST", "/cloud/devices/heartbeat/" + deviceId) } catch (_: Exception) {} }; heartbeatHandler.postDelayed(this, 30000L) } }
     private val prefs by lazy { getSharedPreferences("reeya_local", MODE_PRIVATE) }
-    private val model by lazy { File(File(filesDir, "models"), "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm") }
-    private val modelUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
     private val serverBaseUrl = "https://reeya-ai.onrender.com"
     private val deviceId by lazy { prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() } }
-    private var engine: Engine? = null
-    private var conversation: Conversation? = null
+    private val profileKey by lazy { prefs.getString("cloud_profile_key", null) ?: (UUID.randomUUID().toString() + UUID.randomUUID().toString()).also { prefs.edit().putString("cloud_profile_key", it).apply() } }
+    private val chatHistory = mutableListOf<JSONObject>()
+    private var tts: TextToSpeech? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var voiceReady = false
+    private var pendingUploadProjectId: String? = null
+    private var pendingImageDataUrl: String? = null
+    private var selectedMode: String = "assistant"
     private lateinit var pageHost: FrameLayout
     private lateinit var pageTitle: TextView
     private lateinit var navButtons: List<TextView>
     private var currentPage = "Home"
-    private var modelStatusView: TextView? = null
-    private var modelButton: Button? = null
     private var chatView: TextView? = null
     private var messageInput: EditText? = null
     private var sendButton: Button? = null
@@ -51,6 +64,7 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
+        tts = TextToSpeech(this) { status -> if(status == TextToSpeech.SUCCESS) configureFemaleVoice() }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -82,7 +96,7 @@ class MainActivity : Activity() {
         brand.addView(label("YOUR PERSONAL AI COMPANION", 9f, muted, false))
         row.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val privacy = TextView(this).apply {
-            text = "●  ON-DEVICE"
+            text = "●  CLOUD AI"
             textSize = 9f
             setTextColor(Color.rgb(135, 225, 177))
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -136,8 +150,6 @@ class MainActivity : Activity() {
             button.setTextColor(if(selected) Color.rgb(207, 185, 255) else muted)
             button.background = if(selected) rounded(Color.argb(190, 90, 57, 145), 15, Color.argb(145, 194, 162, 255), 1) else null
         }
-        modelStatusView = null
-        modelButton = null
         chatView = null
         messageInput = null
         sendButton = null
@@ -249,7 +261,7 @@ class MainActivity : Activity() {
             canvas.drawCircle(cx, cy, radius * 1.55f, paint)
             paint.shader = null
             paint.style = android.graphics.Paint.Style.STROKE
-            paint.strokeWidth = dp(1.4).toFloat()
+            paint.strokeWidth = dp(1).toFloat()
             paint.color = Color.argb(190, 102, 216, 248)
             canvas.save()
             canvas.rotate(t * 360f, cx, cy)
@@ -289,58 +301,44 @@ class MainActivity : Activity() {
     private fun chatPage(): View {
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this)
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(12)) }
-        val welcome = card()
-        welcome.addView(label("✦  HELLO, I'M REEYA", 16f, white, true))
-        welcome.addView(label("Ask me anything, think through ideas or work on something together. Your AI model runs on this phone.", 13f, muted, false).apply { setPadding(0, dp(9), 0, 0) })
-        body.addView(welcome)
-        body.addView(section("YOUR LOCAL AI"))
-        val modelCard = card()
-        modelCard.addView(label("Qwen 3 · 0.6B", 16f, white, true))
-        modelStatusView = label(modelStatus(), 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(10)) }
-        modelCard.addView(modelStatusView)
-        modelButton = actionButton(if(model.exists()) "Load local AI" else "Download model · ~330 MB") {
-            if(model.exists()) loadModel() else downloadModel()
-        }
-        modelCard.addView(modelButton)
-        body.addView(modelCard)
-        body.addView(section("CONVERSATION"))
         chatView = TextView(this).apply {
-            text = "REEYA\nHi! I'm here. Download and load my local model once, then we can chat offline."
-            textSize = 13f
-            setTextColor(white)
+            text = "REEYA\\nHello. I'm Reeya. Connect to my cloud brain and let's get started."
+            textSize = 14f; setTextColor(white)
             setPadding(dp(14), dp(14), dp(14), dp(14))
             background = rounded(panel, 17, Color.argb(105, 174, 143, 255), 1)
         }
-        body.addView(chatView)
-        body.addView(label("DEVICE-LOCAL INFERENCE  ·  NO CLOUD CHAT API", 9f, muted, false).apply { setPadding(dp(2), dp(12), 0, dp(8)) })
-        scroll.addView(body)
+        scroll.addView(chatView)
         outer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        loadChatHistory()
         val composer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         messageInput = EditText(this).apply {
-            hint = "Message Reeya…"
-            textSize = 13f
-            setTextColor(white)
-            setHintTextColor(Color.GRAY)
-            maxLines = 3
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            hint = "Talk to Reeya…"; textSize = 13f; setTextColor(white); setHintTextColor(Color.GRAY)
+            maxLines = 3; setPadding(dp(12), dp(9), dp(12), dp(9))
             background = rounded(panel, 16, Color.argb(105, 111, 201, 239), 1)
         }
         composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
-        sendButton = Button(this).apply {
-            text = "Send"
-            isAllCaps = false
-            isEnabled = conversation != null
-            setOnClickListener { sendMessage() }
-        }
+        composer.addView(Button(this).apply { text = "＋"; isAllCaps = false; setOnClickListener { chooseFile(null) } })
+        composer.addView(Button(this).apply { text = "🎙"; isAllCaps = false; setOnClickListener { startVoiceInput() } })
+        sendButton = Button(this).apply { text = "Send"; isAllCaps = false; setOnClickListener { sendMessage() } }
         composer.addView(sendButton)
         outer.addView(composer)
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf("Chat" to "assistant", "Research" to "research", "Code" to "coding", "Creator" to "creator", "Plan" to "planner", "Vision" to "vision").forEach { pair ->
+            modes.addView(TextView(this).apply {
+                text = pair.first; textSize = 10f
+                setTextColor(if(selectedMode == pair.second) cyan else muted)
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                setOnClickListener { selectedMode = pair.second; showPage("Chat") }
+            })
+        }
+        outer.addView(modes)
+        outer.addView(label("SERVER-POWERED AI  ·  VOICE ENABLED", 9f, cyan, true))
         return outer
     }
 
     private fun devicesPage(): View {
         val body = pageScroll()
-        body.addView(hero("ONE CONNECTED DEVICE", "This phone is Reeya's primary device. Other devices can join your workspace when pairing is implemented."))
+        body.addView(hero("REEYA DEVICE NETWORK", "Register this device and pair additional Reeya clients using your private profile key."))
         body.addView(section("THIS DEVICE"))
         val local = card()
         local.addView(label("●  This Android phone", 16f, white, true))
@@ -350,40 +348,113 @@ class MainActivity : Activity() {
         val max = runtime.maxMemory() / (1024 * 1024)
         local.addView(metricLine("App memory in use", "$used MB"))
         local.addView(metricLine("App memory limit", "$max MB"))
-        local.addView(metricLine("AI model", if(model.exists()) "Downloaded" else "Not installed"))
         body.addView(local)
         body.addView(section("MULTI-DEVICE WORKSPACE"))
         val coming = card()
         coming.addView(label("Reeya online coordination", 15f, white, true))
-        coming.addView(label("Server: " + serverBaseUrl + "\nRegister this phone and check the live device pool. Local AI chat remains on this phone.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
+        coming.addView(label("Server: " + serverBaseUrl + "\nReeya AI runs on the cloud server. This phone provides the holographic interface, voice and approved device controls.", 12f, muted, false).apply { setPadding(0, dp(8), 0, dp(12)) })
         coming.addView(actionButton("Connect this device to Reeya server") { connectToReeyaServer() })
         coming.addView(actionButton("Refresh connected devices") { refreshReeyaPool() })
+        coming.addView(actionButton("Open multiscreen workspace") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serverBaseUrl + "/web/workspace.html")))
+        })
         body.addView(coming)
+        body.addView(section("THIS PHONE · APPROVED CONTROLS"))
+        val controls=card()
+        controls.addView(actionButton("Open an installed app") { showInstalledApps() })
+        controls.addView(actionButton("Open Android Settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) })
+        controls.addView(actionButton("Open this app's permission settings") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+packageName)))
+        })
+        controls.addView(actionButton("Notification access settings") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        controls.addView(actionButton("Open camera") { startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) })
+        controls.addView(actionButton("View contacts (permission required)") { showContacts() })
+        controls.addView(actionButton("View upcoming calendar (permission required)") { showCalendarEvents() })
+        controls.addView(actionButton("Power and system-control limits") {
+            AlertDialog.Builder(this).setTitle("Android system controls")
+                .setMessage("Reeya can open supported settings and apps with your approval. Android does not let an ordinary app silently power off, restart, or turn on a fully powered-off phone.")
+                .setPositiveButton("OK",null).show()
+        })
+        body.addView(controls)
         return wrap(body)
     }
 
+    private fun showContacts() {
+        if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS),404); return
+        }
+        try {
+            val rows=mutableListOf<String>()
+            contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null,null,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" ASC")?.use { cursor ->
+                val nameCol=cursor.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberCol=cursor.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while(cursor.moveToNext() && rows.size<100) rows.add(cursor.getString(nameCol).orEmpty()+" · "+cursor.getString(numberCol).orEmpty())
+            }
+            AlertDialog.Builder(this).setTitle("Contacts")
+                .setMessage(if(rows.isEmpty()) "No contacts found." else rows.joinToString("\\n"))
+                .setPositiveButton("Close",null).show()
+        } catch(e:Exception) { Toast.makeText(this,"Could not read contacts: ${e.message}",Toast.LENGTH_LONG).show() }
+    }
+
+    private fun showCalendarEvents() {
+        if(checkSelfPermission(android.Manifest.permission.READ_CALENDAR)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR),405); return
+        }
+        try {
+            val begin=System.currentTimeMillis()
+            val finish=begin+7L*24*60*60*1000
+            val uri=android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+                .appendPath(begin.toString()).appendPath(finish.toString()).build()
+            val rows=mutableListOf<String>()
+            contentResolver.query(uri,arrayOf(android.provider.CalendarContract.Instances.TITLE,android.provider.CalendarContract.Instances.BEGIN),
+                null,null,android.provider.CalendarContract.Instances.BEGIN+" ASC")?.use { cursor ->
+                val titleCol=cursor.getColumnIndex(android.provider.CalendarContract.Instances.TITLE)
+                val beginCol=cursor.getColumnIndex(android.provider.CalendarContract.Instances.BEGIN)
+                while(cursor.moveToNext() && rows.size<50) {
+                    val whenText=java.text.DateFormat.getDateTimeInstance().format(java.util.Date(cursor.getLong(beginCol)))
+                    rows.add(whenText+" · "+cursor.getString(titleCol).orEmpty())
+                }
+            }
+            AlertDialog.Builder(this).setTitle("Upcoming calendar events")
+                .setMessage(if(rows.isEmpty()) "No events found in the next 7 days." else rows.joinToString("\\n"))
+                .setPositiveButton("Close",null).show()
+        } catch(e:Exception) { Toast.makeText(this,"Could not read calendar: ${e.message}",Toast.LENGTH_LONG).show() }
+    }
+
+    private fun showInstalledApps() {
+        val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps=packageManager.queryIntentActivities(intent,0).sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        val labels=apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Open an app").setItems(labels) { _,which ->
+            val info=apps[which].activityInfo
+            val launch=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(info.packageName,info.name)
+            try { startActivity(launch) } catch(e:Exception) { Toast.makeText(this,"Could not open app: ${e.message}",Toast.LENGTH_LONG).show() }
+        }.setNegativeButton("Cancel",null).show()
+    }
+
     private fun connectToReeyaServer() {
-        Toast.makeText(this, "Connecting to Reeya server…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Connecting this device to Reeya Cloud…", Toast.LENGTH_SHORT).show()
         worker.execute {
             try {
-                val health = serverRequest("GET", "/health")
+                serverRequest("GET", "/health")
                 val payload = JSONObject()
                     .put("device_id", deviceId)
                     .put("name", android.os.Build.MODEL.ifBlank { "Android device" })
                     .put("device_type", "android")
-                    .put("capabilities", org.json.JSONArray(listOf("local-ai", "chat", "workspace")))
+                    .put("capabilities", org.json.JSONArray(listOf("chat", "voice", "files", "projects", "screen")))
                     .put("display_mode", "workspace")
                     .put("cpu_cores", Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
-                    .put("max_concurrent_tasks", 1)
-                    .put("allow_heavy_tasks", false)
-                serverRequest("POST", "/workspace/register", payload)
-                val pool = serverRequest("GET", "/workspace/pool")
-                runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya connected")
-                    .setMessage("Server is healthy. Devices online: " + pool.optInt("online_devices", 0) + ". This phone is registered.")
+                serverRequest("POST", "/cloud/devices/register", payload)
+                val list = serverRequest("GET", "/cloud/devices")
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Connected to Reeya Cloud")
+                    .setMessage("This device is registered. Devices online: " + list.optInt("online_devices", 0) + ".")
                     .setPositiveButton("OK", null).show() }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Connection failed")
-                    .setMessage(e.message ?: "Could not reach Reeya server. Try again shortly.")
+                    .setMessage(e.message ?: "Could not reach Reeya server.")
                     .setPositiveButton("OK", null).show() }
             }
         }
@@ -392,14 +463,14 @@ class MainActivity : Activity() {
     private fun refreshReeyaPool() {
         worker.execute {
             try {
-                val pool = serverRequest("GET", "/workspace/pool")
-                val devices = pool.optJSONArray("devices") ?: org.json.JSONArray()
+                val response = serverRequest("GET", "/cloud/devices")
+                val devices = response.optJSONArray("devices") ?: org.json.JSONArray()
                 val lines = (0 until devices.length()).map { i ->
                     val d = devices.getJSONObject(i)
                     d.optString("name", "Device") + " — " + if (d.optBoolean("online")) "online" else "offline"
                 }
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya device network")
-                    .setMessage(if (lines.isEmpty()) "No devices registered yet." else lines.joinToString("\n"))
+                    .setMessage(if (lines.isEmpty()) "No paired devices yet. Register this device and use your profile pairing key on other Reeya clients." else lines.joinToString("\n"))
                     .setPositiveButton("OK", null).show() }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this, "Server unavailable: " + e.message, Toast.LENGTH_LONG).show() }
@@ -407,10 +478,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun serverRequest(method: String, path: String, body: JSONObject? = null): JSONObject {
+    private fun serverRequest(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 30000): JSONObject {
         val connection = (URL(serverBaseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method; connectTimeout = 15000; readTimeout = 20000
+            requestMethod = method; connectTimeout = 15000; readTimeout = readTimeoutMs
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Reeya-Profile", profileKey)
             if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
         }
         try {
@@ -423,128 +495,158 @@ class MainActivity : Activity() {
         } finally { connection.disconnect() }
     }
     private fun projectsPage(): View {
-        val body = pageScroll()
-        body.addView(hero("YOUR WORK, IN ONE PLACE", "Create spaces for research, plans and conversations. Project names are saved locally on this phone."))
-        body.addView(actionButton("+  New project") { createProject() })
-        body.addView(section("SAVED PROJECTS"))
-        val container = card()
-        val projects = prefs.getStringSet("projects", emptySet())?.toList()?.sorted().orEmpty()
-        if(projects.isEmpty()) {
-            container.addView(label("No projects yet", 15f, white, true))
-            container.addView(label("Create your first project to give your work a home.", 12f, muted, false).apply { setPadding(0, dp(6), 0, 0) })
-        } else projects.forEach { project ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-            val text = label("▣   $project", 14f, white, true)
-            row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-            val remove = TextView(this).apply {
-                this.text = "Remove"
-                textSize = 11f
-                setTextColor(Color.rgb(210, 145, 165))
-                setPadding(dp(8), dp(6), dp(8), dp(6))
-                setOnClickListener { deleteProject(project) }
-            }
-            row.addView(remove)
-            container.addView(row)
-            container.addView(divider())
-        }
-        body.addView(container)
+        val body=pageScroll()
+        body.addView(hero("YOUR WORK, IN ONE PLACE","Projects live in Reeya Cloud and are available to your paired devices."))
+        body.addView(actionButton("+ New cloud project") { createProject() })
+        body.addView(actionButton("Refresh projects") { loadProjects() })
+        body.addView(section("CLOUD PROJECTS"))
+        body.addView(card().apply { addView(label("Loading projects…",13f,muted,false)) })
+        loadProjects()
         return wrap(body)
+    }
+
+    private fun loadProjects() {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/projects").optJSONArray("projects") ?: org.json.JSONArray()
+                runOnUiThread {
+                    if(currentPage!="Projects") return@runOnUiThread
+                    pageHost.removeAllViews()
+                    val body=pageScroll()
+                    body.addView(hero("YOUR CLOUD PROJECTS","Your work is stored in Reeya Cloud."))
+                    body.addView(actionButton("+ New cloud project") { createProject() })
+                    val list=card()
+                    if(arr.length()==0) list.addView(label("No projects yet. Create your first project.",13f,muted,false))
+                    for(i in 0 until arr.length()) {
+                        val p=arr.getJSONObject(i); val id=p.optString("id"); val name=p.optString("name")
+                        list.addView(label(name,15f,white,true))
+                        list.addView(label(p.optString("description"),11f,muted,false))
+                        list.addView(actionButton("Open and edit") { openProject(id,name,p.optString("content")) })
+                        list.addView(divider())
+                    }
+                    body.addView(list); pageHost.addView(wrap(body))
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Cloud projects: ${e.message}",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
+    private fun openProject(id:String,name:String,content:String) {
+        val body=pageScroll(); body.addView(hero(name,"Project notes and working content"))
+        val editor=EditText(this).apply { setText(content); minLines=8; setTextColor(white); setHintTextColor(Color.GRAY); hint="Add project notes…"; setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(panel,15,Color.argb(100,165,132,255),1) }
+        body.addView(editor)
+        body.addView(actionButton("Attach file to this project") { chooseFile(id) })
+        body.addView(actionButton("View project files") { showProjectFiles(id) })
+        body.addView(actionButton("Save to cloud") {
+            val payload=JSONObject().put("name",name).put("description","").put("content",editor.text.toString())
+            worker.execute { try { serverRequest("PUT","/cloud/projects/$id",payload); runOnUiThread { Toast.makeText(this,"Project saved",Toast.LENGTH_SHORT).show() } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() } } }
+        })
+        body.addView(actionButton("Back to projects") { showPage("Projects") })
+        pageHost.removeAllViews(); pageHost.addView(wrap(body))
     }
 
     private fun memoryPage(): View {
-        val body = pageScroll()
-        body.addView(hero("YOUR MEMORY, YOUR CONTROL", "Save useful notes for Reeya. These entries stay in this app's private storage on this phone."))
-        body.addView(section("ADD A MEMORY"))
-        val editor = EditText(this).apply {
-            hint = "Something Reeya should remember…"
-            textSize = 13f
-            setTextColor(white)
-            setHintTextColor(Color.GRAY)
-            minLines = 2
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(panel, 15, Color.argb(100, 165, 132, 255), 1)
-        }
+        val body=pageScroll()
+        body.addView(hero("YOUR MEMORY, YOUR CONTROL","Reeya uses these cloud memories as context when answering you."))
+        val editor=EditText(this).apply { hint="Something Reeya should remember…"; minLines=2; setTextColor(white); setHintTextColor(Color.GRAY); setPadding(dp(12),dp(12),dp(12),dp(12)); background=rounded(panel,15,Color.argb(100,165,132,255),1) }
         body.addView(editor)
-        body.addView(actionButton("Save memory on this device") {
-            val value = editor.text.toString().trim()
-            if(value.isNotEmpty()) {
-                val items = prefs.getStringSet("memories", emptySet())?.toMutableSet() ?: mutableSetOf()
-                items.add(value)
-                prefs.edit().putStringSet("memories", items).apply()
-                showPage("Memory")
-            }
+        body.addView(actionButton("Save memory to Reeya") {
+            val value=editor.text.toString().trim()
+            if(value.isNotEmpty()) worker.execute { try { serverRequest("POST","/cloud/memory",JSONObject().put("content",value).put("category","personal")); runOnUiThread { showPage("Memory") } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Memory save failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
         })
-        body.addView(section("SAVED MEMORIES"))
-        val saved = card()
-        val memories = prefs.getStringSet("memories", emptySet())?.toList().orEmpty()
-        if(memories.isEmpty()) saved.addView(label("Nothing saved yet. Add a note above when you want Reeya to keep it.", 12f, muted, false))
-        memories.forEach { memory ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-            row.addView(label(memory, 13f, white, false))
-            row.addView(TextView(this).apply {
-                text = "Delete"
-                textSize = 11f
-                setTextColor(Color.rgb(220, 142, 165))
-                setPadding(0, dp(8), 0, 0)
-                setOnClickListener {
-                    val updated = prefs.getStringSet("memories", emptySet())?.toMutableSet() ?: mutableSetOf()
-                    updated.remove(memory)
-                    prefs.edit().putStringSet("memories", updated).apply()
-                    showPage("Memory")
-                }
-            })
-            saved.addView(row)
-            saved.addView(divider())
-        }
-        body.addView(saved)
+        body.addView(section("SAVED CLOUD MEMORIES"))
+        body.addView(card().apply { addView(label("Loading…",13f,muted,false)) })
+        loadMemories()
         return wrap(body)
     }
 
+    private fun loadMemories() {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/memory").optJSONArray("memories") ?: org.json.JSONArray()
+                runOnUiThread {
+                    if(currentPage!="Memory") return@runOnUiThread
+                    pageHost.removeAllViews(); val body=pageScroll()
+                    body.addView(hero("YOUR MEMORY, YOUR CONTROL","Reeya reads these memories when relevant."))
+                    val list=card()
+                    if(arr.length()==0) list.addView(label("Nothing saved yet.",13f,muted,false))
+                    for(i in 0 until arr.length()) {
+                        val item=arr.getJSONObject(i); val id=item.optString("id")
+                        list.addView(label(item.optString("content"),13f,white,false))
+                        list.addView(actionButton("Delete memory") { worker.execute { try { serverRequest("DELETE","/cloud/memory/$id"); runOnUiThread { loadMemories() } } catch(e:Exception) { runOnUiThread { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() } } } })
+                        list.addView(divider())
+                    }
+                    body.addView(list); pageHost.addView(wrap(body))
+                }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Cloud memory: ${e.message}",Toast.LENGTH_LONG).show() } }
+        }
+    }
+
     private fun settingsPage(): View {
-        val body = pageScroll()
-        body.addView(hero("MAKE REEYA YOURS", "Manage privacy, local AI and the app experience."))
-        body.addView(section("AI & PRIVACY"))
-        val ai = card()
-        ai.addView(settingRow("Local AI model", if(model.exists()) "Downloaded on this phone" else "Not downloaded"))
-        ai.addView(divider())
-        ai.addView(settingRow("Cloud chat", "Off · conversations use the local model"))
-        ai.addView(divider())
-        ai.addView(settingRow("Memory storage", "Private app storage on this device"))
-        body.addView(ai)
-        body.addView(section("APP"))
-        val app = card()
-        app.addView(settingRow("App version", "0.3.0"))
-        app.addView(divider())
-        app.addView(settingRow("Appearance", "Dark · Electric violet"))
-        app.addView(divider())
-        app.addView(settingRow("Permissions", "Requested only when a feature needs them"))
-        body.addView(app)
-        body.addView(section("ABOUT REEYA"))
-        val about = card()
-        about.addView(label("Reeya AI is designed to keep local AI processing on your device. Device pairing, voice controls and advanced integrations will be added as real permission-based features—not simulated switches.", 12f, muted, false))
-        return wrap(body.apply { addView(about) })
+        val body=pageScroll()
+        body.addView(hero("MAKE REEYA YOURS","Cloud-powered AI. This phone is the interface and controller."))
+        body.addView(section("SERVER"))
+        val server=card()
+        server.addView(settingRow("Reeya server",serverBaseUrl))
+        server.addView(actionButton("Check AI and service status") {
+            worker.execute { try {
+                val status=serverRequest("GET","/cloud/status")
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Reeya Cloud")
+                    .setMessage("Server: online\nAI configured: "+status.optBoolean("ai_configured")+"\nModel: "+status.optString("ai_model","Not configured")+"\nResearch configured: "+status.optBoolean("research_configured"))
+                    .setPositiveButton("OK",null).show() }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Server check failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
+        })
+        body.addView(server)
+        body.addView(section("VOICE"))
+        body.addView(card().apply {
+            addView(settingRow("Voice input","Speech recognition; microphone permission required"))
+            addView(divider())
+            addView(settingRow("Spoken replies","Selects a female-labelled English voice when available"))
+        })
+        body.addView(section("DEVICE PAIRING"))
+        body.addView(card().apply {
+            addView(label("Share this profile key with another Reeya client to join the same private workspace.",12f,muted,false))
+            addView(actionButton("Show / copy pairing key") {
+                val key=profileKey
+                val clip=android.content.ClipData.newPlainText("Reeya pairing key",key)
+                (this@MainActivity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+                AlertDialog.Builder(this@MainActivity).setTitle("Reeya pairing key")
+                    .setMessage(key+"\n\nCopied to clipboard. Treat this key like a password.")
+                    .setPositiveButton("OK",null).show()
+            })
+            addView(actionButton("Use an existing pairing key") {
+                val input=EditText(this@MainActivity).apply { hint="Paste pairing key"; setTextColor(white); setHintTextColor(Color.GRAY) }
+                AlertDialog.Builder(this@MainActivity).setTitle("Join an existing Reeya profile").setView(input)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Save") { _,_ ->
+                        val value=input.text.toString().trim()
+                        if(value.length>=32) {
+                            prefs.edit().putString("cloud_profile_key",value).apply()
+                            Toast.makeText(this@MainActivity,"Pairing key saved. Restart Reeya to apply it.",Toast.LENGTH_LONG).show()
+                        } else Toast.makeText(this@MainActivity,"Pairing key must be at least 32 characters.",Toast.LENGTH_LONG).show()
+                    }.show()
+            })
+        })
+        body.addView(section("PRIVACY"))
+        body.addView(card().apply {
+            addView(settingRow("AI processing","Server-powered through your configured AI provider"))
+            addView(divider())
+            addView(settingRow("Memory and projects","Stored on Reeya server; persistent disk required"))
+            addView(divider())
+            addView(settingRow("Permissions","Requested when supported features need them"))
+        })
+        return wrap(body)
     }
 
     private fun createProject() {
-        val field = EditText(this).apply { hint = "Project name"; setTextColor(white); setHintTextColor(Color.GRAY) }
-        AlertDialog.Builder(this).setTitle("New project").setView(field)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Create") { _, _ ->
-                val name = field.text.toString().trim()
-                if(name.isNotEmpty()) {
-                    val items = prefs.getStringSet("projects", emptySet())?.toMutableSet() ?: mutableSetOf()
-                    items.add(name)
-                    prefs.edit().putStringSet("projects", items).apply()
-                    showPage("Projects")
-                }
+        val field=EditText(this).apply { hint="Project name"; setTextColor(white); setHintTextColor(Color.GRAY) }
+        AlertDialog.Builder(this).setTitle("New cloud project").setView(field)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Create") { _,_ ->
+                val name=field.text.toString().trim()
+                if(name.isNotEmpty()) worker.execute { try {
+                    serverRequest("POST","/cloud/projects",JSONObject().put("name",name).put("description","").put("content",""))
+                    runOnUiThread { showPage("Projects") }
+                } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Create failed: ${e.message}",Toast.LENGTH_LONG).show() } } }
             }.show()
-    }
-
-    private fun deleteProject(name: String) {
-        val items = prefs.getStringSet("projects", emptySet())?.toMutableSet() ?: mutableSetOf()
-        items.remove(name)
-        prefs.edit().putStringSet("projects", items).apply()
-        showPage("Projects")
     }
 
     private fun pageScroll(): LinearLayout = LinearLayout(this).apply {
@@ -651,126 +753,207 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun modelStatus(): String = if(model.exists() && model.length() > 200_000_000L)
-        "Model stored locally (${model.length()/1_000_000} MB). Tap Load to start."
-    else "No model installed. Download once over Wi-Fi; chat inference stays on this phone."
-
-    private fun updateModelStatus(message: String) {
-        runOnUiThread { modelStatusView?.text = message }
+    private fun loadChatHistory() {
+        worker.execute {
+            try {
+                val arr=serverRequest("GET","/cloud/chat/history").optJSONArray("messages") ?: org.json.JSONArray()
+                val lines=StringBuilder("REEYA\\nYour conversation continues here.")
+                chatHistory.clear()
+                for(i in 0 until arr.length()) {
+                    val item=arr.getJSONObject(i)
+                    val role=item.optString("role")
+                    val content=item.optString("content")
+                    chatHistory.add(JSONObject().put("role",role).put("content",content))
+                    lines.append("\\n\\n").append(if(role=="user") "YOU: " else "REEYA: ").append(content)
+                }
+                runOnUiThread { if(currentPage=="Chat") chatView?.text=lines.toString() }
+            } catch(_:Exception) { }
+        }
     }
 
-    private fun downloadModel() {
-        if(StatFs(filesDir.absolutePath).availableBytes < 800_000_000L) {
-            updateModelStatus("Free at least 800 MB of storage first.")
-            return
-        }
-        runOnUiThread { modelButton?.isEnabled = false; updateModelStatus("Downloading model… Keep Reeya open.") }
+    private fun showProjectFiles(projectId:String) {
         worker.execute {
-            val temp = File(model.parentFile!!, model.name + ".part")
             try {
-                temp.parentFile?.mkdirs()
-                val c = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000; readTimeout = 60000; instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "ReeyaAI")
-                }
-                c.connect()
-                if(c.responseCode !in 200..299) error("Download HTTP ${c.responseCode}")
-                val total = c.contentLengthLong
-                c.inputStream.use { src -> temp.outputStream().use { dst ->
-                    val buffer = ByteArray(1024 * 1024)
-                    var countTotal = 0L
-                    while(true) {
-                        val count = src.read(buffer)
-                        if(count < 0) break
-                        dst.write(buffer, 0, count)
-                        countTotal += count
-                        if(total > 0 && countTotal % (8L * 1024 * 1024) < buffer.size) {
-                            val percent = (countTotal * 100 / total).toInt()
-                            updateModelStatus("Downloading local model… $percent%")
-                        }
+                val arr=serverRequest("GET","/cloud/files?project_id=$projectId").optJSONArray("files") ?: org.json.JSONArray()
+                runOnUiThread {
+                    val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(12),dp(18),dp(12)) }
+                    list.addView(label("PROJECT FILES",12f,cyan,true))
+                    if(arr.length()==0) list.addView(label("No files attached to this project yet.",13f,muted,false))
+                    for(i in 0 until arr.length()) {
+                        val file=arr.getJSONObject(i)
+                        val id=file.optString("id"); val filename=file.optString("filename")
+                        list.addView(label(filename,14f,white,true))
+                        list.addView(label((file.optLong("size")/1024).toString()+" KB",10f,muted,false))
+                        list.addView(actionButton("Download file") { downloadCloudFile(id,filename) })
                     }
-                } }
-                c.disconnect()
-                if(temp.length() < 200_000_000L) error("Incomplete model download")
-                if(model.exists()) model.delete()
-                if(!temp.renameTo(model)) error("Could not save model file")
-                runOnUiThread {
-                    modelStatusView?.text = "Model saved on this phone. Load it to begin."
-                    modelButton?.text = "Load local AI model"
-                    modelButton?.isEnabled = true
+                    AlertDialog.Builder(this).setTitle("Project files").setView(list)
+                        .setPositiveButton("Close",null).show()
                 }
-            } catch(e: Exception) {
-                temp.delete()
-                runOnUiThread {
-                    modelStatusView?.text = "Download failed: ${e.message}"
-                    modelButton?.isEnabled = true
-                }
-            }
+            } catch(e:Exception) { runOnUiThread { Toast.makeText(this,"Files unavailable: ${e.message}",Toast.LENGTH_LONG).show() } }
         }
     }
 
-    private fun loadModel() {
-        runOnUiThread {
-            modelButton?.isEnabled = false
-            sendButton?.isEnabled = false
-            updateModelStatus("Loading model into phone memory…")
+    private fun downloadCloudFile(fileId:String,filename:String) {
+        try {
+            val request=android.app.DownloadManager.Request(Uri.parse(serverBaseUrl+"/cloud/files/"+fileId+"/download"))
+                .setTitle(filename).setDescription("Downloading from Reeya Cloud")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,filename)
+                .addRequestHeader("X-Reeya-Profile",profileKey)
+            val manager=getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this,"Download started. Check Downloads.",Toast.LENGTH_LONG).show()
+        } catch(e:Exception) { Toast.makeText(this,"Download failed: ${e.message}",Toast.LENGTH_LONG).show() }
+    }
+
+    private fun chooseFile(projectId: String?) {
+        pendingUploadProjectId = projectId
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
         }
-        worker.execute {
-            try {
-                val e = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(), cacheDir = cacheDir.absolutePath))
-                e.initialize()
-                val c = e.createConversation(ConversationConfig(systemInstruction = Contents.of(
-                    "You are Reeya, a warm, intelligent, supportive personal AI assistant. Be honest, helpful and practical. You run locally on the user's device."
-                )))
-                engine = e
-                conversation = c
-                runOnUiThread {
-                    modelStatusView?.text = "Reeya is ready — running locally on this phone. Chat works offline."
-                    modelButton?.text = "AI model loaded"
-                    modelButton?.isEnabled = true
-                    sendButton?.isEnabled = true
-                }
-            } catch(e: Exception) {
-                runOnUiThread {
-                    modelStatusView?.text = "Could not load model: ${e.message}. The device may not have enough free RAM or compatible hardware."
-                    modelButton?.isEnabled = true
-                }
+        startActivityForResult(intent, 402)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 402 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            worker.execute { uploadSelectedFile(uri) }
+        }
+    }
+
+    private fun uploadSelectedFile(uri: Uri) {
+        try {
+            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+            val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            } ?: "upload.bin"
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read file")
+            if (bytes.size > 25 * 1024 * 1024) error("Files are limited to 25 MB")
+            if (mime.startsWith("image/")) pendingImageDataUrl = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val boundary = "ReeyaBoundary" + UUID.randomUUID().toString().replace("-", "")
+            val suffix = pendingUploadProjectId?.let { "?project_id=$it" } ?: ""
+            val connection = (URL(serverBaseUrl + "/cloud/files" + suffix).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 20000
+                readTimeout = 60000
+                setRequestProperty("X-Reeya-Profile", profileKey)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             }
+            connection.outputStream.use { output ->
+                output.write("--$boundary\r\n".toByteArray())
+                output.write("Content-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n".toByteArray())
+                output.write("Content-Type: $mime\r\n\r\n".toByteArray())
+                output.write(bytes)
+                output.write("\r\n--$boundary--\r\n".toByteArray())
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            connection.disconnect()
+            if (code !in 200..299) error("Upload HTTP $code: $response")
+            pendingUploadProjectId = null
+            runOnUiThread {
+                Toast.makeText(this, "Uploaded $name to Reeya Cloud", Toast.LENGTH_LONG).show()
+                if (mime.startsWith("image/")) messageInput?.setText("Please analyse the image I just attached.")
+            }
+        } catch (e: Exception) {
+            runOnUiThread { Toast.makeText(this, "File upload failed: \${e.message}", Toast.LENGTH_LONG).show() }
         }
     }
 
     private fun sendMessage() {
         val prompt = messageInput?.text?.toString()?.trim().orEmpty()
-        val activeConversation = conversation
         if(prompt.isEmpty()) return
-        if(activeConversation == null) {
-            modelStatusView?.text = "Download and load the local model first."
-            return
-        }
         messageInput?.setText("")
-        chatView?.append("\n\nYou: $prompt\n\nReeya is thinking…")
+        chatView?.append("\\n\\nYOU: $prompt\\n\\nREEYA: Thinking…")
         sendButton?.isEnabled = false
         worker.execute {
             try {
-                val answer = activeConversation.sendMessage(prompt).toString()
+                val history = org.json.JSONArray()
+                chatHistory.takeLast(24).forEach { history.put(it) }
+                val payload = JSONObject().put("message", prompt).put("conversation", history).put("mode", selectedMode)
+                pendingImageDataUrl?.let { payload.put("image_data_url", it) }
+                pendingImageDataUrl = null
+                val response = serverRequest("POST", "/cloud/chat", payload, 180000)
+                val answer = response.optString("reply", "I couldn't create a response.")
+                chatHistory.add(JSONObject().put("role","user").put("content",prompt))
+                chatHistory.add(JSONObject().put("role","assistant").put("content",answer))
                 runOnUiThread {
-                    chatView?.append("\n\nReeya: $answer")
+                    chatView?.append("\\n\\nREEYA: $answer")
                     sendButton?.isEnabled = true
+                    if(voiceReady) tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "reeya_reply")
                 }
             } catch(e: Exception) {
                 runOnUiThread {
-                    chatView?.append("\n\nLocal AI error: ${e.message}")
+                    chatView?.append("\\n\\nSERVER ERROR: ${e.message}")
                     sendButton?.isEnabled = true
                 }
             }
         }
     }
 
-    override fun onDestroy() {
-        worker.execute {
-            try { conversation?.close() } catch(_: Exception) {}
-            try { engine?.close() } catch(_: Exception) {}
+    private fun configureFemaleVoice() {
+        val engine = tts ?: return
+        val voices = engine.voices ?: emptySet<Voice>()
+        val preferred = voices.firstOrNull { it.locale.language == "en" && it.name.contains("female", true) }
+            ?: voices.firstOrNull { it.locale.language == "en" && (it.name.contains("samantha", true) || it.name.contains("woman", true)) }
+            ?: voices.firstOrNull { it.locale.language == "en" }
+        if(preferred != null) engine.voice = preferred
+        engine.setPitch(1.08f); engine.setSpeechRate(0.96f); voiceReady = true
+    }
+
+    private fun startVoiceInput() {
+        if(!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "Speech recognition is not available on this device.", Toast.LENGTH_LONG).show(); return
         }
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 401); return
+        }
+        try {
+            if(speechRecognizer == null) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) { runOnUiThread { Toast.makeText(this@MainActivity,"Listening…",Toast.LENGTH_SHORT).show() } }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) { runOnUiThread { Toast.makeText(this@MainActivity,"Voice input ended. Try again.",Toast.LENGTH_SHORT).show() } }
+                override fun onResults(results: android.os.Bundle?) {
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    runOnUiThread { messageInput?.setText(spoken.orEmpty()); if(!spoken.isNullOrBlank()) sendMessage() }
+                }
+                override fun onPartialResults(partialResults: android.os.Bundle?) {}
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            }
+            speechRecognizer?.startListening(intent)
+        } catch(e: Exception) {
+            Toast.makeText(this, "Could not start voice input: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        heartbeatHandler.post(heartbeatRunnable)
+    }
+
+    override fun onPause() {
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        try { speechRecognizer?.destroy() } catch(_: Exception) {}
+        try { tts?.stop(); tts?.shutdown() } catch(_: Exception) {}
         worker.shutdown()
         super.onDestroy()
     }

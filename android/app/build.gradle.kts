@@ -29,6 +29,5 @@ kotlin {
 }
 
 dependencies {
-    // Fully on-device text generation; no Reeya API server or cloud inference.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")
+    // Reeya intelligence is provided by the configured cloud AI service.
 }
