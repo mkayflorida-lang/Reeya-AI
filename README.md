@@ -1,6 +1,6 @@
 # Reeya AI
 
-Reeya is a permission-first personal AI assistant. This repository contains an Android companion, a responsive web chat client, and a local-first FastAPI/Ollama backend.
+Reeya is a server-powered, permission-first personal AI assistant. The Android app is the interface and controller; AI inference, chat history, memory, projects, files, research integration and device coordination run through the Reeya cloud API. The Android app does not download or run a local language model.
 
 ## Android device access foundation
 The Android companion now provides user-initiated access flows for:
@@ -14,14 +14,29 @@ The Android companion now provides user-initiated access flows for:
 
 This is a permission foundation, not unrestricted device control. Android does not expose a public API for ordinary apps to force a full shutdown, restart, or power-on. Reeya can open supported settings pages, but turning the phone off/restarting or powering it on still requires the system power menu or physical power button (unless a manufacturer supplies a privileged integration). Android sandboxes app-private data; Reeya cannot read another app's private database, bypass lock screens, silently record, or grant itself special access. Notification reading requires the user to explicitly enable notification access in Android Settings. Accessibility automation, if later added, will be separately opt-in and visibly disclosed. Destructive, financial, messaging, and security-sensitive actions must have confirmation steps.
 
-## Run the AI backend
-1. Install Python 3.11+ and Ollama.
-2. Run: `ollama pull llama3.2:3b`
-3. In backend/: `pip install -r requirements.txt`
-4. Start: `uvicorn main:app --host 0.0.0.0 --port 8000`
-5. Open web/index.html and set the API address to the backend URL.
+## Deploy the Reeya cloud backend
 
-The backend uses Ollama at http://127.0.0.1:11434 by default. Set OLLAMA_BASE_URL and OLLAMA_MODEL to customize it. Keep this development API on a trusted network; do not expose it publicly.
+The backend no longer expects Ollama or a model running on the phone. Deploy the `backend/` directory as the Render web service with:
+
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- Root directory: `backend`
+
+Configure these environment variables in the Render service:
+
+| Variable | Purpose |
+|---|---|
+| `AI_BASE_URL` | OpenAI-compatible inference endpoint; defaults to `https://api.openai.com/v1` |
+| `AI_API_KEY` | Secret key for the selected hosted inference provider |
+| `AI_MODEL` | Model name accepted by that provider; defaults to `gpt-4o-mini` |
+| `TAVILY_API_KEY` | Optional key for live web research |
+| `REEYA_DATA_DIR` | Persistent data directory; use `/var/data` when a Render disk is mounted |
+
+**Important:** Render does not provide model inference merely because the API is deployed. Reeya's AI chat remains unavailable until a hosted inference provider and valid API key are configured. Provider usage may have costs or rate limits. The API supports OpenAI-compatible endpoints so a provider with a free tier can be selected without changing the Android app.
+
+The new cloud API exposes `/cloud/chat`, `/cloud/chat/history`, `/cloud/memory`, `/cloud/projects`, `/cloud/files`, `/cloud/research`, `/cloud/devices`, and `/cloud/tasks`. Android sends a private high-entropy `X-Reeya-Profile` key to scope the user's data. Keep that key private.
+
+**Persistence warning:** The current cloud database and uploaded files use SQLite and server filesystem storage. A Render service without a persistent disk can lose them on redeploy/restart. Attach persistent storage and set `REEYA_DATA_DIR`, or migrate to managed database/object storage before treating the data as durable.
 
 ## Platforms
 Android is the first device target. Desktop agents, iOS companion support, smart-home integrations, deeper notification workflows, and full assistant-to-device command routing remain future work and must be implemented and tested separately.
@@ -34,7 +49,7 @@ The first task router uses in-memory queues: tasks and device registrations are 
 
 
 ## Reeya advanced companion and lab-inspired workspace
-The multiscreen workspace now includes an original holographic-style visual theme, voice shortcuts (where supported by the browser), an AI project planner that decomposes a goal into parallel subtasks and distributes them to online screens, and service/device registration diagnostics. Voice shortcuts include "Reeya plan [project]", "Reeya assign [task]", "Reeya add window", "Reeya show TV mode", and "Reeya check system". The planner uses the configured local Ollama model; each connected browser worker processes its assigned task through that model.
+The multiscreen workspace now includes an original holographic-style visual theme, voice shortcuts (where supported by the browser), an AI project planner that decomposes a goal into parallel subtasks and distributes them to online screens, and service/device registration diagnostics. Voice shortcuts include "Reeya plan [project]", "Reeya assign [task]", "Reeya add window", "Reeya show TV mode", and "Reeya check system". The cloud planner uses the configured hosted AI provider. The new Android cloud task queue stores tasks persistently; native worker agents still need to be implemented before connected phones/computers can execute distributed workloads.
 
 These are practical software features inspired by the idea of a sophisticated fictional AI assistant. They are not movie-grade holograms. The diagnostics endpoint reports Reeya backend/model availability and connected Reeya workspace clients; it does not inspect the phone's complete hardware health or other apps. Browser voice recognition depends on browser support and microphone permission. Multi-device workers share the same backend and model, so actual parallel throughput depends on the host's CPU/GPU and model capacity. Live synchronized cross-screen window movement, full desktop control, always-listening wake-word detection, and TV casting are not included yet.
 
