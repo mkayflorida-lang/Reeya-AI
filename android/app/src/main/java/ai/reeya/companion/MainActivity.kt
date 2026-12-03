@@ -439,9 +439,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun serverRequest(method: String, path: String, body: JSONObject? = null): JSONObject {
+    private fun serverRequest(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 30000): JSONObject {
         val connection = (URL(serverBaseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method; connectTimeout = 15000; readTimeout = 180000
+            requestMethod = method; connectTimeout = 15000; readTimeout = readTimeoutMs
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-Reeya-Profile", profileKey)
             if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8") }
@@ -839,7 +839,7 @@ class MainActivity : Activity() {
                 val payload = JSONObject().put("message", prompt).put("conversation", history).put("mode", selectedMode)
                 pendingImageDataUrl?.let { payload.put("image_data_url", it) }
                 pendingImageDataUrl = null
-                val response = serverRequest("POST", "/cloud/chat", payload)
+                val response = serverRequest("POST", "/cloud/chat", payload, 180000)
                 val answer = response.optString("reply", "I couldn't create a response.")
                 chatHistory.add(JSONObject().put("role","user").put("content",prompt))
                 chatHistory.add(JSONObject().put("role","assistant").put("content",answer))
