@@ -507,7 +507,7 @@ class MainActivity : Activity() {
             addView(actionButton("Show / copy pairing key") {
                 val key=profileKey
                 val clip=android.content.ClipData.newPlainText("Reeya pairing key",key)
-                (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+                (this@MainActivity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
                 AlertDialog.Builder(this@MainActivity).setTitle("Reeya pairing key")
                     .setMessage(key+"\\n\\nCopied to clipboard. Treat this key like a password.")
                     .setPositiveButton("OK",null).show()
