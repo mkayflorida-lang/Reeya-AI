@@ -67,6 +67,7 @@ class ChatBody(BaseModel):
     mode: str = Field(default="assistant", pattern="^(assistant|research|coding|creator|planner|vision)$")
     project_id: Optional[str] = None
     image_data_url: Optional[str] = Field(default=None, max_length=12000000)
+    save_history: bool = True
 
 class MemoryBody(BaseModel):
     content: str = Field(min_length=1, max_length=3000)
@@ -257,21 +258,23 @@ async def chat(body: ChatBody, x_reeya_profile: Optional[str] = Header(default=N
             except httpx.HTTPError as exc:
                 raise HTTPException(status_code=502,detail="Live research provider request failed.") from exc
         # Server-side history survives app restarts and device changes.
-        previous = con.execute(
-          "SELECT role,content FROM chat_messages WHERE profile=? ORDER BY created DESC LIMIT 30",(p,)).fetchall()
-        for item in reversed(previous):
-            if item["role"] in ("user","assistant"):
-                context.append({"role":item["role"],"content":item["content"][:20000]})
+        if body.save_history:
+            previous = con.execute(
+              "SELECT role,content FROM chat_messages WHERE profile=? ORDER BY created DESC LIMIT 30",(p,)).fetchall()
+            for item in reversed(previous):
+                if item["role"] in ("user","assistant"):
+                    context.append({"role":item["role"],"content":item["content"][:20000]})
         user_content = body.message
         if body.image_data_url:
             user_content = [{"type":"text","text":body.message},
               {"type":"image_url","image_url":{"url":body.image_data_url}}]
         context.append({"role":"user","content":user_content})
         answer = await call_model(context)
-        now=time.time()
-        con.execute("INSERT INTO chat_messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,p,"user",body.message,now))
-        con.execute("INSERT INTO chat_messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,p,"assistant",answer,now+0.000001))
-        con.commit()
+        if body.save_history:
+            now=time.time()
+            con.execute("INSERT INTO chat_messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,p,"user",body.message,now))
+            con.execute("INSERT INTO chat_messages VALUES(?,?,?,?,?)",(uuid.uuid4().hex,p,"assistant",answer,now+0.000001))
+            con.commit()
         return {"reply":answer,"model":AI_MODEL,"mode":body.mode}
     finally:
         con.close()
