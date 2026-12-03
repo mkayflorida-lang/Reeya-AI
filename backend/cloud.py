@@ -380,7 +380,7 @@ async def upload_file(file:UploadFile=File(...),project_id:Optional[str]=None,
         UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
         fid=uuid.uuid4().hex; stored=fid+"_"+safe_name
         (UPLOAD_DIR/stored).write_bytes(content)
-        con.execute("INSERT INTO files VALUES(?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO files VALUES(?,?,?,?,?,?,?,?)",
           (fid,p,project_id,safe_name,stored,file.content_type or "application/octet-stream",len(content),time.time()))
         con.commit()
         return {"ok":True,"file":{"id":fid,"filename":safe_name,"mime":file.content_type,"size":len(content),"project_id":project_id}}
