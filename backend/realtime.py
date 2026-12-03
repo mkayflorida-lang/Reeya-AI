@@ -35,14 +35,14 @@ async def realtime_socket(websocket:WebSocket,room:str,device_id:str,profile_key
             elif kind=="window_remove":
                 wid=message.get("id")
                 if isinstance(wid,str):
-                    SHARED_WINDOWS[room].pop(wid,None)
-                    await broadcast(room,device_id,{"type":kind,"id":wid})
+                    SHARED_WINDOWS[scoped_room].pop(wid,None)
+                    await broadcast(scoped_room,device_id,{"type":kind,"id":wid})
             elif kind in ("offer","answer","ice","sharing","stop_sharing"):
                 target=message.get("to"); payload={**message,"from":device_id}
                 if target and target in peers:
                     try: await peers[target].send_text(json.dumps(payload))
                     except Exception: peers.pop(target,None)
-                else: await broadcast(room,device_id,payload)
+                else: await broadcast(scoped_room,device_id,payload)
     except WebSocketDisconnect: pass
     finally:
         if peers.get(device_id) is websocket: peers.pop(device_id,None)
